@@ -6,7 +6,7 @@ package id.wahyu.sailfishwallpaper;
  *  kunci ini menang atas GPS, prefs lama, chip panel,
  *  widget, dan preset simulasi scene seberang. */
 final class AppFlavor {
-    static final int SCENE_LOCK=0;
+    static final int SCENE_LOCK=1;
     private AppFlavor(){}
     static boolean korea(){return SCENE_LOCK==1;}
     static boolean mercusuar(){return SCENE_LOCK==2;}

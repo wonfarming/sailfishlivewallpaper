@@ -30,12 +30,44 @@ public final class MainActivity extends Activity {
     private String lastGeoKey=""; private final Rect previewRect=new Rect();
     private final Map<TextView,Boolean> chipSelState=new HashMap<>();
     private boolean userTouching454=false;
+    // v4.0.78 saklar FPS + diagnostik scroll (uji)
+    private TextView fpsBadge471,diagLog471;
+    // v4.0.83 Mode Pengembang/Analisis: kartu saklar
+    // diagnostik + FPS disembunyikan saat OFF.
+    private LinearLayout fxCard479,fpsCard479;
+    private long lastFrameNs471=0; private double actualFps471=0;
+    private int lastLuma471=-1;
+    private android.content.SharedPreferences diagSp471(){
+        return getSharedPreferences("sailfish_wallpaper",MODE_PRIVATE); }
+    private boolean diag471(String k,boolean d){
+        return diagSp471().getBoolean("diag471_"+k,d); }
+    private int fpsMode471(){ return diagSp471().getInt("diag471_fpsMode",0); }
+    private boolean powerSave471(){ try{ PowerManager pm=(PowerManager)
+        getSystemService(POWER_SERVICE);
+        return pm!=null&&pm.isPowerSaveMode(); }catch(Throwable e){ return false; } }
+    private int fpsTarget471(){ return LiveLogic.fpsTarget471(
+        fpsMode471(),powerSave471()); }
+    private void diagLog471(String msg){
+        if(!diag471("logTrigger",false))return;
+        if(diagLog471!=null)setTextIfChanged(diagLog471,"Log: "+msg);
+    }
     private boolean previewDirtyWhileScrolling454=false;
+    // v4.0.93 flicker menu depan vivo: scrollIdle dikoalesi.
+    // Dulu remove+postDelayed pada TIAP event scroll (churn
+    // Handler di tengah fling OriginOS/LTPO). Sekarang satu
+    // runnable pending saja; ia memeriksa jeda sejak event
+    // scroll terakhir dan menjadwal ulang sisa jedanya.
+    private long lastScrollMs489=0;
+    private boolean scrollIdlePending489=false;
     private final Runnable scrollIdle=new Runnable(){
         public void run(){
+            long idleFor=System.currentTimeMillis()-lastScrollMs489;
+            if(idleFor<180){ handler.postDelayed(this,180-idleFor); return; }
+            scrollIdlePending489=false;
             // v4.0.54 jari masih menahan panel = belum idle,
             // preview/panel jangan render di bawah jari
-            if(userTouching454){ handler.postDelayed(this,180); return; }
+            if(userTouching454){ scrollIdlePending489=true;
+                handler.postDelayed(this,180); return; }
             userScrolling=false;
             if(infoDirtyWhileScrolling){ infoDirtyWhileScrolling=false; updateInfo(); }
             previewDirtyWhileScrolling454=false;
@@ -59,7 +91,10 @@ public final class MainActivity extends Activity {
         // refresh dll) tertahan saat scroll, flush sekali
         // di scrollIdle. Dulu callback refresh menembus gate
         // = render scene penuh di tengah fling.
-        if(userScrolling){ previewDirtyWhileScrolling454=true; return; }
+        if(userScrolling&&diag471("pauseScroll",true)){
+            previewDirtyWhileScrolling454=true; return; }
+        if(userScrolling&&diag471("pinBitmap",false)){
+            previewDirtyWhileScrolling454=true; return; }
         if(preview!=null&&previewVisible())preview.invalidate();
     }
     private final Runnable updateInfoLater=new Runnable(){
@@ -103,6 +138,8 @@ public final class MainActivity extends Activity {
     private final Runnable applyDimLater=new Runnable(){
         public void run(){
             if(pendingDim<0)return;
+            if(userScrolling&&diag471("lockLuma",false)){
+                handler.postDelayed(this,250); return; }
             int v=pendingDim; pendingDim=-1;
             Weather.setDimPercent(MainActivity.this,v);
             invalidatePreview();
@@ -244,7 +281,7 @@ public final class MainActivity extends Activity {
             // v3.8.7 jari menggeser slider: gerak putar jeda, thumb
             // tidak dilawan setProgress (lastPlayMs tetap diperbarui
             // di bawah, jadi lanjut tanpa loncat).
-            if(simPlaying&&!userInteracting&&!userScrolling){ // v4.0.54 scroll: jeda putar
+            if(simPlaying&&!userInteracting&&!(userScrolling&&diag471("pauseScroll",true))){
                 if(previewHour<0){
                     Calendar c0=Calendar.getInstance();
                     previewHour=c0.get(Calendar.HOUR_OF_DAY)
@@ -299,15 +336,37 @@ public final class MainActivity extends Activity {
             // bukan wall-clock yang berayun), baru cek visibilitas
             // yang menelusuri parent: dulu 120x/detik di layar
             // 120 Hz walau pratinjau di luar layar/sedang scroll.
-            if(t-lastPreviewCheckNs>=33_000_000L){
-                // v4.0.53 accumulator: fase tidak bergeser
-                // permanen sesudah jank (144 Hz tetap ~30 rata)
+            if(lastFrameNs471>0&&t>lastFrameNs471){
+                double inst=1e9/(t-lastFrameNs471);
+                actualFps471=actualFps471==0?inst
+                    :actualFps471*0.85+inst*0.15;
+                long gapMs=(t-lastFrameNs471)/1_000_000L;
+                if(userScrolling&&LiveLogic.dropFrame471(
+                        gapMs,fpsTarget471()))
+                    diagLog471("drop frame "+gapMs+"ms saat scroll");
+            }
+            lastFrameNs471=t;
+            long fpsInt471=LiveLogic.fpsIntervalNs471(fpsTarget471());
+            if(t-lastPreviewCheckNs>=fpsInt471){
                 lastPreviewCheckNs=lastPreviewCheckNs==0
                     ||t-lastPreviewCheckNs>100_000_000L
-                    ?t:lastPreviewCheckNs+33_333_333L;
-                if(LiveLogic.shouldDrawPreview(previewVisible(),
-                        userScrolling,userInteracting))
+                    ?t:lastPreviewCheckNs+fpsInt471;
+                boolean pause471=LiveLogic.pauseForScroll471(
+                    diag471("pauseScroll",true),userScrolling)
+                    ||(userScrolling&&diag471("pinBitmap",false));
+                if(previewVisible()&&!pause471&&!userInteracting)
                     invalidatePreview();
+            }
+            if(fpsBadge471!=null&&diag471("fpsBadge",true)
+                    &&LiveLogic.frameDue(lastInfoMs,nowMs,1000)){
+                float hz=0; try{ hz=getWindowManager()
+                    .getDefaultDisplay().getRefreshRate(); }
+                    catch(Throwable ignored){}
+                setTextIfChanged(fpsBadge471,"FPS target "
+                    +fpsTarget471()+" \u00b7 aktual "
+                    +Math.round(actualFps471)+" \u00b7 "
+                    +(powerSave471()?"hemat baterai":"normal")
+                    +" \u00b7 layar "+Math.round(hz)+"Hz/LTPO");
             }
             if(LiveLogic.frameDue(lastInfoMs,nowMs,1000)){
                 lastInfoMs=nowMs;
@@ -413,13 +472,21 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onCreate(Bundle b){
         super.onCreate(b);
+        // v4.0.78 jendela pratinjau RGBA_8888 (PreviewView
+        // adalah View, bukan SurfaceView): hindari
+        // kuantisasi RGB565 gradien langit jadi pita
+        try{ getWindow().setFormat(PixelFormat.RGBA_8888); }
+        catch(Throwable ignored){}
         DataProviders.purgeRemovedKeyProviders449(this);
         LiveEngine.restoreSettingsIfNeeded(this); // v3.5.4 pengaturan tersimpan
         LinearLayout col=new LinearLayout(this); col.setOrientation(LinearLayout.VERTICAL);
         // v4.0.29 desain ulang panel: latar gradasi atmosfer
         // dalam, hero nama baru, kartu kaca, chip/tombol satu
         // bahasa desain dengan widget + ikon.
-        col.setBackground(glassBg(new int[]{0xFF04101F,0xFF082238,0xFF03101F},0));
+        // v4.0.93 satu latar opak saja (root); gradien kolom
+        // di atas gradien root = overdraw berlapis tiap frame
+        // scroll menu depan di vivo.
+        col.setBackgroundColor(0xFF04101F);
         // v3.9.7 ruang bawah untuk bar navigasi melayang
         col.setPadding(dp(20),dp(30),dp(20),dp(100));
         TextView eyebrow=text("L I V I N G   G E O G R A P H I C",11,true);
@@ -427,16 +494,24 @@ public final class MainActivity extends Activity {
         TextView title=text("Living Geographic\nAmbience",34,true);
         title.setLineSpacing(0,1.02f);
         title.setPadding(0,dp(4),0,0); col.addView(title);
-        TextView sub=text("Denyut geografis Seoul dan pesisir "
-            +"Mercusuar \u2014 cahaya, cuaca, musim, astronomi, dan hari "
+        TextView sub=text(AppFlavor.korea()
+            ?"Denyut geografis Seoul, Bukhansan, dan Namsan "
+            +"\u2014 cahaya, cuaca, musim, astronomi, dan hari "
+            +"besar yang hidup apa adanya."
+            :AppFlavor.mercusuar()
+            ?"Denyut geografis pesisir Mercusuar \u2014 cahaya, "
+            +"cuaca, musim, astronomi, dan hari besar yang "
+            +"hidup apa adanya."
+            :"Denyut geografis Seoul dan pesisir Mercusuar "
+            +"\u2014 cahaya, cuaca, musim, astronomi, dan hari "
             +"besar yang hidup apa adanya.",14,false);
         sub.setTextColor(0xFFB9D9EA);
         sub.setPadding(0,dp(8),0,dp(12)); col.addView(sub);
         TextView verPill=text(AppFlavor.korea()
-            ?"v4.0.56  \u00b7  Korea"
+            ?"v4.3.1  \u00b7  Korea"
             :AppFlavor.mercusuar()
-            ?"v4.0.56  \u00b7  Mercusuar"
-            :"v4.0.56  \u00b7  Korea \u00b7 Mercusuar",12,true);
+            ?"v4.3.1  \u00b7  Mercusuar"
+            :"v4.3.1  \u00b7  Korea \u00b7 Mercusuar",12,true);
         verPill.setTextColor(0xFFFFC978); verPill.setGravity(Gravity.CENTER);
         verPill.setPadding(dp(12),dp(6),dp(12),dp(6));
         verPill.setBackground(glassBg(new int[]{0x334A2E0A,0x220A2438},16));
@@ -470,6 +545,254 @@ public final class MainActivity extends Activity {
         previewFrame.setElevation(dp(6));
         previewFrame.addView(preview,new LinearLayout.LayoutParams(-1,-2));
         col.addView(previewFrame,new LinearLayout.LayoutParams(-1,-2));
+        // v4.0.83 Mode Pengembang/Analisis (keputusan
+        // Wahyu): semua saklar + tombol fungsi tetap,
+        // dimasukkan satu tombol induk. OFF (default) =
+        // kartu Diagnostik efek + Simulasi FPS/cek FPS
+        // disembunyikan (GONE); ON = ditampilkan.
+        // Pilihan tersimpan di prefs dev479_mode.
+        {
+            android.content.SharedPreferences devSp=
+                getSharedPreferences("sailfish_wallpaper",MODE_PRIVATE);
+            LinearLayout devCard=card(col,
+                "Mode Pengembang / Analisis",
+                "OFF: saklar diagnostik + cek FPS disembunyikan. "
+                +"ON: semua saklar & tombol fungsi ditampilkan.");
+            // v4.0.83 kartu induk HARUS selalu tampil tepat
+            // di bawah pratinjau, sebelum Diagnostik: kunci
+            // VISIBLE eksplisit (tidak ikut visibilitas
+            // kartu diagnostik/FPS yang dikendalikannya).
+            devCard.setVisibility(View.VISIBLE);
+            devCard.setTag("dev479_card");
+            Switch devSw=new Switch(this);
+            devSw.setMinHeight(dp(56));
+            devSw.setText("Mode Pengembang / Analisis");
+            devSw.setTextColor(0xFFE6F2FA);
+            devSw.setChecked(devSp.getBoolean("dev479_mode",false));
+            devSw.setOnCheckedChangeListener((bv,on)->{
+                devSp.edit().putBoolean("dev479_mode",on).apply();
+                int vis=LiveLogic.devCardsVisible479(on)
+                    ?View.VISIBLE:View.GONE;
+                if(fxCard479!=null)fxCard479.setVisibility(vis);
+                if(fpsCard479!=null)fpsCard479.setVisibility(vis);
+            });
+            devCard.addView(devSw);
+        }
+        // v4.0.78 saklar diagnostik + FPS tepat di bawah
+        // pratinjau (layar pengujian) supaya Wahyu tidak
+        // scroll bolak-balik saat cek satu-satu.
+        // v4.0.78 panel diagnostik ON/OFF DIKEMBALIKAN +
+        // saklar SEMUA fitur/aset (keputusan Wahyu): semua
+        // OFF = wallpaper kosong polos satu warna. Default
+        // semua ON; prefs fx470_<key> dibaca renderer
+        // (cache 400ms) untuk pratinjau + wallpaper.
+        {
+            android.content.SharedPreferences fxSp=
+                getSharedPreferences("sailfish_wallpaper",MODE_PRIVATE);
+            LinearLayout fxCard=card(col,
+                "Diagnostik efek \u00b7 ON/OFF semua fitur",
+                "Matikan satu-satu, lihat pratinjau/wallpaper. "
+                +"Semua OFF = kosong polos. Default semua ON.");
+            fxCard479=fxCard;
+            fxCard.setVisibility(LiveLogic.devCardsVisible479(
+                fxSp.getBoolean("dev479_mode",false))
+                ?View.VISIBLE:View.GONE);
+            // v4.1.9 peta indeks->switch: tombol yatim
+            // Korea disembunyikan tanpa menggeser indeks.
+            final java.util.Map<Integer,Switch> fxSwitches=
+                new java.util.HashMap<>();
+            LinearLayout fxBtnRow=new LinearLayout(this);
+            fxBtnRow.setOrientation(LinearLayout.HORIZONTAL);
+            Button fxAllOn=new Button(this);
+            fxAllOn.setText("Semua ON");
+            Button fxAllOff=new Button(this);
+            fxAllOff.setText("Semua OFF");
+            fxBtnRow.addView(fxAllOn,new LinearLayout.LayoutParams(
+                0,-2,1f));
+            fxBtnRow.addView(fxAllOff,new LinearLayout.LayoutParams(
+                0,-2,1f));
+            fxCard.addView(fxBtnRow);
+            // v4.0.78 background warna RGB + putih: latar
+            // kosong diagnostik per warna (pita kelihatan
+            // di atas merah/hijau/biru/putih/hitam).
+            TextView bgTitle=text("Background warna (RGB + putih)",14,true);
+            bgTitle.setTextColor(0xFF8FE3FF);
+            bgTitle.setPadding(0,dp(10),0,dp(2));
+            fxCard.addView(bgTitle);
+            LinearLayout bgRow=new LinearLayout(this);
+            bgRow.setOrientation(LinearLayout.HORIZONTAL);
+            for(int i=0;i<LiveLogic.BG472_LABELS.length;i++){
+                final int bgMode=i;
+                Button bb=new Button(this);
+                bb.setText(LiveLogic.BG472_LABELS[i]);
+                bb.setOnClickListener(v->{
+                    fxSp.edit().putInt("diag472_bgMode",bgMode).apply();
+                    invalidatePreview();
+                });
+                bgRow.addView(bb,new LinearLayout.LayoutParams(0,-2,1f));
+            }
+            fxCard.addView(bgRow);
+            // v4.0.78 saklar per bagian: satu saklar untuk
+            // satu kelompok sekaligus; individu tetap ada.
+            final boolean[] fxSync472={false};
+            final java.util.Map<String,Switch> fxGroupSw472=
+                new java.util.HashMap<>();
+            String fxGroup="";
+            for(int i=0;i<LiveLogic.FX470.length;i++){
+                String grp=LiveLogic.fx470Group(i);
+                if(!grp.equals(fxGroup)){
+                    fxGroup=grp;
+                    final String gName=grp;
+                    Switch gh=new Switch(this);
+                    gh.setText(grp+" \u00b7 semua bagian ini");
+                    gh.setTextColor(0xFF8FE3FF);
+                    gh.setPadding(0,dp(10),0,dp(2));
+                    boolean gAll=true;
+                    for(int j=0;j<LiveLogic.FX470.length;j++)
+                        if(LiveLogic.fxInGroup472(j,gName)
+                            &&LiveLogic.fxVisible413(
+                                LiveLogic.fx470Key(j),AppFlavor.korea())
+                            &&!fxSp.getBoolean("fx470_"
+                                +LiveLogic.fx470Key(j),LiveLogic.fxDefault477(LiveLogic.fx470Key(j),AppFlavor.korea())))gAll=false;
+                    fxSync472[0]=true; gh.setChecked(gAll);
+                    fxSync472[0]=false;
+                    gh.setOnCheckedChangeListener((bv,on)->{
+                        if(fxSync472[0])return;
+                        android.content.SharedPreferences.Editor ed=
+                            fxSp.edit();
+                        for(int j=0;j<LiveLogic.FX470.length;j++)
+                            if(LiveLogic.fxInGroup472(j,gName)
+                                &&LiveLogic.fxVisible413(
+                                    LiveLogic.fx470Key(j),
+                                    AppFlavor.korea()))
+                                ed.putBoolean("fx470_"
+                                    +LiveLogic.fx470Key(j),on);
+                        ed.apply();
+                        fxSync472[0]=true;
+                        for(int j=0;j<LiveLogic.FX470.length;j++)
+                            if(LiveLogic.fxInGroup472(j,gName)
+                                &&fxSwitches.containsKey(j))
+                                fxSwitches.get(j).setChecked(on);
+                        fxSync472[0]=false;
+                        invalidatePreview();
+                    });
+                    fxGroupSw472.put(gName,gh);
+                    fxCard.addView(gh);
+                }
+                final String fxKey=LiveLogic.fx470Key(i);
+                if(!LiveLogic.fxVisible413(fxKey,
+                        AppFlavor.korea()))continue;
+                final String fxGrp472=grp;
+                final int fxIndex413=i;
+                Switch sw=new Switch(this);
+                sw.setText(LiveLogic.fx470Label(i));
+                sw.setTextColor(0xFFE6F2FA);
+                sw.setChecked(fxSp.getBoolean("fx470_"+fxKey,LiveLogic.fxDefault477(fxKey,AppFlavor.korea())));
+                sw.setOnCheckedChangeListener((bv,on)->{
+                    if(fxSync472[0])return;
+                    fxSp.edit().putBoolean("fx470_"+fxKey,on).apply();
+                    Switch gsw=fxGroupSw472.get(fxGrp472);
+                    if(gsw!=null){
+                        boolean gAll=true;
+                        for(int j=0;j<LiveLogic.FX470.length;j++)
+                            if(LiveLogic.fxInGroup472(j,fxGrp472)
+                                &&fxSwitches.containsKey(j)
+                                &&!fxSwitches.get(j).isChecked())
+                                gAll=false;
+                        fxSync472[0]=true; gsw.setChecked(gAll);
+                        fxSync472[0]=false;
+                    }
+                    invalidatePreview();
+                });
+                fxSwitches.put(fxIndex413,sw);
+                fxCard.addView(sw);
+            }
+            fxAllOn.setOnClickListener(v->{
+                android.content.SharedPreferences.Editor ed=fxSp.edit();
+                for(int i=0;i<LiveLogic.FX470.length;i++)
+                    if(LiveLogic.fxVisible413(
+                            LiveLogic.fx470Key(i),AppFlavor.korea()))
+                        ed.putBoolean("fx470_"
+                            +LiveLogic.fx470Key(i),true);
+                ed.apply();
+                fxSync472[0]=true;
+                for(Switch sw:fxSwitches.values())sw.setChecked(true);
+                for(Switch gsw:fxGroupSw472.values())
+                    gsw.setChecked(true);
+                fxSync472[0]=false;
+                invalidatePreview();
+            });
+            fxAllOff.setOnClickListener(v->{
+                android.content.SharedPreferences.Editor ed=fxSp.edit();
+                for(int i=0;i<LiveLogic.FX470.length;i++)
+                    if(LiveLogic.fxVisible413(
+                            LiveLogic.fx470Key(i),AppFlavor.korea()))
+                        ed.putBoolean("fx470_"
+                            +LiveLogic.fx470Key(i),false);
+                ed.apply();
+                fxSync472[0]=true;
+                for(Switch sw:fxSwitches.values())sw.setChecked(false);
+                for(Switch gsw:fxGroupSw472.values())
+                    gsw.setChecked(false);
+                fxSync472[0]=false;
+                invalidatePreview();
+            });
+        }
+        // v4.0.78 saklar FPS + diagnostik scroll (uji)
+        {
+            android.content.SharedPreferences dSp=diagSp471();
+            LinearLayout dCard=card(col,
+                "Simulasi FPS + diagnostik scroll \u00b7 uji",
+                "Khusus uji non-rilis. Auto = hemat baterai 30 FPS stabil.");
+            fpsCard479=dCard;
+            dCard.setVisibility(LiveLogic.devCardsVisible479(
+                dSp.getBoolean("dev479_mode",false))
+                ?View.VISIBLE:View.GONE);
+            fpsBadge471=text("",13,true);
+            fpsBadge471.setTextColor(0xFF8FE3FF);
+            dCard.addView(fpsBadge471);
+            String[] fpsLabels={"Auto","30 FPS","60 FPS","120 FPS"};
+            LinearLayout fpsRow=new LinearLayout(this);
+            fpsRow.setOrientation(LinearLayout.HORIZONTAL);
+            final java.util.List<Button> fpsBtns=new java.util.ArrayList<>();
+            for(int i=0;i<4;i++){
+                final int mode=i;
+                Button fb471=new Button(this); fb471.setText(fpsLabels[i]);
+                fb471.setOnClickListener(v->{
+                    dSp.edit().putInt("diag471_fpsMode",mode).apply();
+                    lastPreviewCheckNs=0; invalidatePreview();
+                    diagLog471("FPS mode "+fpsLabels[mode]);
+                });
+                fpsBtns.add(fb471);
+                fpsRow.addView(fb471,new LinearLayout.LayoutParams(0,-2,1f));
+            }
+            dCard.addView(fpsRow);
+            String[][] diagToggles={
+                {"fpsBadge","Badge FPS target vs aktual + power-save/LTPO"},
+                {"pauseScroll","Pause Simulasi Saat Scroll"},
+                {"lockLuma","Lock Luminansi / Anti-Dim Preview"},
+                {"pinBitmap","Pin Bitmap Saat Decode/Scroll"},
+                {"logTrigger","Log 1-Baris Pemicu"}};
+            for(String[] dt:diagToggles){
+                final String k=dt[0];
+                Switch sw=new Switch(this); sw.setText(dt[1]);
+                sw.setTextColor(0xFFE6F2FA);
+                boolean def=k.equals("fpsBadge")||k.equals("pauseScroll");
+                sw.setChecked(dSp.getBoolean("diag471_"+k,def));
+                sw.setOnCheckedChangeListener((bv,on)->{
+                    dSp.edit().putBoolean("diag471_"+k,on).apply();
+                    if(fpsBadge471!=null)fpsBadge471.setVisibility(
+                        diag471("fpsBadge",true)?View.VISIBLE:View.GONE);
+                    invalidatePreview();
+                });
+                dCard.addView(sw);
+            }
+            if(fpsBadge471!=null)fpsBadge471.setVisibility(
+                diag471("fpsBadge",true)?View.VISIBLE:View.GONE);
+            diagLog471=text("Log: -",12,false);
+            diagLog471.setTextColor(0xFFFFD28F);
+            dCard.addView(diagLog471);
+        }
         LinearLayout summaryCard=card(col,"Sekarang",null);
         phaseInfo=text("",15,true); phaseInfo.setTextColor(0xFF8FE3FF);
         phaseInfo.setPadding(0,0,0,dp(6)); summaryCard.addView(phaseInfo);
@@ -535,9 +858,13 @@ public final class MainActivity extends Activity {
         simCard.addView(text("Cuaca",14,true));
         simCard.addView(chipRow(new String[][]{
             {"Asli",""},{"Cerah","0:5:24"},{"Berawan","2:45:18"},
-            {"Mendung","3:92:14"},{"Embun pagi","2:40:18:1"},
+            {"Mendung+matahari","2:58:20"},
+            {"Mendung kering","3:78:14"},
+            {"Mendung banget","3:92:14"},
+            {"Mendung hitam badai","95:98:16"},
+            {"Embun pagi","2:40:18:1"},
             {"Gerimis","51:85:10"},{"Hujan","61:95:12"},
-            {"Salju","71:88:-1"},{"Kabut","45:90:6"},{"Badai","95:98:16"},
+            {"Salju ringan","71:82:-1"},{"Salju sedang","73:90:-2"},{"Salju lebat","75:97:-3"},{"Kabut","45:90:6"},{"Badai","95:98:16"},
             {"Hwangsa","1:35:22:0:1"}},"weather"));
         // v4.0.25 simulasi angin: tenang/sepoi/badai,
         // ranting+bendera+lampion+awan+riyak sepakat
@@ -811,14 +1138,10 @@ public final class MainActivity extends Activity {
         });
         tintSlider(dimSlider); lockCard.addView(dimSlider);
         LinearLayout ambienceCard=card(col,"Ambience",null);
-        String[][] modes={{"Hidup Otomatis — satu gambar, matahari & bulan berjalan","auto"},
-            {"Water","element-water.webp"},{"Earth","element-earth.webp"},
-            {"Air","element-air.webp"},{"Fire","element-fire.webp"},
-            {"Water Senja","element-water-senja.webp"},
-            {"Earth Pagi","element-earth-pagi.webp"},
-            {"Air Senja","element-air-senja.webp"},
-            {"Fire Malam","element-fire-malam.webp"},
-            }; // v3.4.9 variasi ambience tambahan dibuang semua
+        // v4.0.95 Wahyu: Water/Earth/Air/Fire + Water Senja/
+        // Earth Pagi/Air Senja/Fire Malam dihapus dari menu;
+        // sisakan Hidup Otomatis saja.
+        String[][] modes={{"Hidup Otomatis — satu gambar, matahari & bulan berjalan","auto"}};
         final List<TextView> modeButtons=new ArrayList<>();
         for(String[] md:modes){
             final String file=md[1], label=md[0];
@@ -935,12 +1258,58 @@ public final class MainActivity extends Activity {
         TextView note=text(brandGuideText(),12,false);
         note.setTextColor(0xFF9FC6DE);
         note.setPadding(0,dp(10),0,0); guideCard.addView(note);
+        // v4.2.1 menu dirapikan 4 bagian persis Wahyu:
+        // 1 Sekarang, 2 Simulasi, 3 Pasang & latar,
+        // 4 Diagnostik (balik di bawah Mode Pengembang).
+        // Rincian data live + koordinat buka-tutup dari
+        // Sekarang, tertutup default supaya menu ringkas.
+        skyCard.setVisibility(View.GONE);
+        liveCard.setVisibility(View.GONE);
+        final boolean[] detailOpen421={false};
+        final TextView[] detailBtn421={null};
+        detailBtn421[0]=button(
+            "\u25b8 Rincian data live & koordinat",v->{
+                detailOpen421[0]=!detailOpen421[0];
+                int vis=detailOpen421[0]
+                    ?View.VISIBLE:View.GONE;
+                skyCard.setVisibility(vis);
+                liveCard.setVisibility(vis);
+                detailBtn421[0].setText(detailOpen421[0]
+                    ?"\u25be Rincian data live & koordinat"
+                    :"\u25b8 Rincian data live & koordinat");
+                if(detailOpen421[0])scheduleUpdateInfo(0);
+            });
+        summaryCard.addView(detailBtn421[0]);
+        View devCard421=col.findViewWithTag("dev479_card");
+        TextView[] menuHeads421=new TextView[4];
+        String[] menuNames421={"1 \u00b7 Sekarang",
+            "2 \u00b7 Simulasi","3 \u00b7 Pasang & latar",
+            "4 \u00b7 Diagnostik"};
+        for(int i=0;i<4;i++){
+            menuHeads421[i]=section(menuNames421[i]);
+            menuHeads421[i].setTextSize(20);
+            menuHeads421[i].setPadding(0,dp(22),0,dp(2));
+        }
+        java.util.List<View> keep421=
+            new java.util.ArrayList<>();
+        for(int i=0;i<col.getChildCount();i++)
+            keep421.add(col.getChildAt(i));
+        View[] ordered421={menuHeads421[0],summaryCard,
+            skyCard,liveCard,menuHeads421[1],simCard,
+            menuHeads421[2],lockCard,ambienceCard,
+            installCard,guideCard,menuHeads421[3],
+            devCard421,fxCard479,fpsCard479};
+        for(View v:ordered421)keep421.remove(v);
+        col.removeAllViews();
+        for(View v:keep421)col.addView(v);
+        for(View v:ordered421)if(v!=null)col.addView(v);
         credits.setPadding(0,dp(16),0,dp(8)); col.addView(credits);
         // v3.7.6 scroll mulus: deteksi scroll (termasuk fling) untuk
         // menghentikan render pratinjau + update panel selama scroll
         ScrollView sv=new ScrollView(this);
         sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        sv.setScrollbarFadingEnabled(true);
+        sv.setScrollbarFadingEnabled(false); // v4.0.93 animasi fade scrollbar ikut flicker saat scroll
+        sv.setVerticalScrollBarEnabled(false);
         sv.setSmoothScrollingEnabled(true);
         sv.addView(col); scrollView=sv;
         // v3.9.7 koreksi Wahyu: menu ke bawah kepanjangan, mau
@@ -956,14 +1325,15 @@ public final class MainActivity extends Activity {
         nav.setPadding(dp(6),dp(6),dp(6),dp(6));
         nav.setBackground(glassBg(
             new int[]{0xFF143A56,0xFF081E33},30));
-        nav.setElevation(dp(10));
-        nav.addView(navButton("\u2191 Atas",false,
-            v->scrollToY397(0)));
-        nav.addView(navButton("\u25c9 Simulasi",true,
-            v->{ if(simCardView!=null)
-                scrollToY397(simCardView.getTop()-dp(10)); }));
-        nav.addView(navButton("\u2193 Bawah",false,
-            v->scrollToY397(Integer.MAX_VALUE/2)));
+        nav.setElevation(0); // v4.0.93 bayangan nav ikut flicker di atas isi scroll
+        nav.addView(navButton("Sekarang",false,
+            v->scrollToY397(menuHeads421[0].getTop()-dp(10))));
+        nav.addView(navButton("Simulasi",true,
+            v->scrollToY397(menuHeads421[1].getTop()-dp(10))));
+        nav.addView(navButton("Pasang",false,
+            v->scrollToY397(menuHeads421[2].getTop()-dp(10))));
+        nav.addView(navButton("Diagnostik",false,
+            v->scrollToY397(menuHeads421[3].getTop()-dp(10))));
         FrameLayout.LayoutParams navLp=new FrameLayout.LayoutParams(
             -1,dp(60),Gravity.BOTTOM);
         navLp.setMargins(dp(16),0,dp(16),dp(14));
@@ -981,9 +1351,11 @@ public final class MainActivity extends Activity {
         });
         sv.setOnScrollChangeListener((v,x,y,ox,oy)->{
             if(y==oy)return;
+            if(!userScrolling)diagLog471("scroll mulai/re-bind kartu y="+y);
             userScrolling=true;
-            handler.removeCallbacks(scrollIdle);
-            handler.postDelayed(scrollIdle,180);
+            lastScrollMs489=System.currentTimeMillis();
+            if(!scrollIdlePending489){ scrollIdlePending489=true;
+                handler.postDelayed(scrollIdle,180); }
         });
         try{ LiveScheduler.schedule(this); }
         catch(Throwable ignored){}
@@ -1094,6 +1466,12 @@ public final class MainActivity extends Activity {
      *  Sekarang semua pemanggil aman; panel gagal sekali
      *  diperbarui lagi detik berikutnya oleh tick. */
     private void updateInfo(){
+        // v4.0.93 gate callback panel selama scroll: callback
+        // refresh cuaca/izin/tombol yang selesai di tengah
+        // fling dulu langsung updateInfo (layout+setText
+        // sehalaman = flicker menu). Sekarang ditandai kotor
+        // dan di-flush sekali oleh scrollIdle.
+        if(userScrolling){ infoDirtyWhileScrolling=true; return; }
         try{ updateInfoBody437(); }catch(Throwable ignored){}
     }
     private void updateInfoBody437(){
@@ -1152,8 +1530,10 @@ public final class MainActivity extends Activity {
             double mf=simMoon>=0?simMoon
                 :SceneRenderer.moonPhaseFraction(System.currentTimeMillis());
             setTextIfChanged(phaseInfo,SceneRenderer.phaseName(hour,st[0],st[1])
-                +" · "+SceneRenderer.moonPhaseNameFrac(mf)
-                +" "+Math.round((1-Math.cos(2*Math.PI*mf))/2*100)+"%"
+                +(LiveLogic.showMoonPhase412(hour,
+                    simActive()||previewHour>=0||simMoon>=0)
+                    ?" \u00b7 "+SceneRenderer.moonPhaseNameFrac(mf)
+                    +" "+Math.round((1-Math.cos(2*Math.PI*mf))/2*100)+"%":"")
                 +" · "+Weather.landscapeLabel(simCountry!=null?simCountry:Weather.countryKey(this))
                 +(simWeather!=-999?" · "+SceneRenderer.label(simWeather):"")
                 +(simPlane==1?" · \u2708 simulasi"
@@ -1982,9 +2362,12 @@ public final class MainActivity extends Activity {
         LinearLayout c=new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(dp(18),dp(16),dp(18),dp(14));
+        // v4.0.93 kartu opak tanpa elevasi: latar semi-
+        // transparan + bayangan elevasi digambar ulang tiap
+        // frame scroll = flicker kartu/switch/teks OriginOS.
         c.setBackground(glassBg(
-            new int[]{0xF20E2A42,0xE6081B2E},24));
-        c.setElevation(dp(4));
+            new int[]{0xFF0E2A42,0xFF081B2E},24));
+        c.setElevation(0);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.setMargins(0,dp(14),0,0); c.setLayoutParams(lp);
         parent.addView(c);
@@ -2008,7 +2391,7 @@ public final class MainActivity extends Activity {
     private TextView button(String label,View.OnClickListener click){
         TextView b=text(label,15,false); b.setGravity(Gravity.CENTER_VERTICAL);
         b.setMinHeight(dp(56)); b.setPadding(dp(16),dp(13),dp(16),dp(13));
-        b.setBackground(glassBg(new int[]{0xCC123A56,0x990A2438},16));
+        b.setBackground(glassBg(new int[]{0xFF123A56,0xFF0A2438},16)); // v4.0.93 opak
         b.setClickable(true); b.setFocusable(true);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);
         lp.setMargins(0,dp(4),0,dp(4)); b.setLayoutParams(lp);

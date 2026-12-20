@@ -153,7 +153,10 @@ public final class Weather {
         return LiveLogic.detectedCountryKey(countryCode(c),lat(c),lon(c));
     }
     public static String landscapeLabel(String key){
-        if("KR".equals(key))return "Namsan Korea";
+        // v4.2.1 UI Korea bersih: label tidak pernah
+        // menyebut Mercusuar walau prefs/GPS lama OTHER.
+        if(AppFlavor.korea()||"KR".equals(key))
+            return "Namsan Korea";
         return "Pesisir Mercusuar";
     }
     public static int code(Context c){ return prefs(c).getInt("code",3); }
@@ -171,6 +174,8 @@ public final class Weather {
     public static int sunriseMin(Context c){ return prefs(c).getInt("sunriseMin",-1); }
     public static int sunsetMin(Context c){ return prefs(c).getInt("sunsetMin",-1); }
     public static String mode(Context c){ String m=prefs(c).getString("mode","auto");
+        // v4.0.95 pilihan Ambience elemen dihapus; lama -> auto
+        if(m!=null&&m.startsWith("element-"))return "auto";
         // v3.3: variasi ambience lama dibuang, pilihan lama jatuh ke auto
         if(m!=null&&(m.equals("indigo-rain.jpg")||m.equals("snow-light.jpg")
             ||m.equals("lagoon.jpg")||m.equals("nordic-pine.jpg")
@@ -722,19 +727,21 @@ public final class Weather {
                 if(done!=null)done.run(); return; }
             long now=System.currentTimeMillis();
             SharedPreferences pr=prefs(ctx);
-            int plan=LiveLogic.refreshPlan429(now,
+            int plan=LiveLogic.refreshPlan423(now,
                 pr.getLong("at",0),pr.getLong("weatherTryAt",0),
                 pr.getInt("weatherFailStreak",0),
                 pr.getLong("flightTryAt",0),
                 pr.getLong("flightRetryAfter",0),
                 pr.getLong("issTryAt",0),
                 LiveEngine.isScreenOn(ctx),
-                LiveEngine.isDeviceIdle(ctx),true);
+                LiveEngine.isDeviceIdle(ctx),true,
+                LiveEngine.isPowerSave(ctx)); // v4.2.3
             if(plan==0){ if(done!=null)done.run(); return; }
             final boolean openSkyDue=LiveLogic.flightDue(
                 pr.getLong("flightTryAt",0),
                 pr.getLong("flightRetryAfter",0),now,
-                DataProviders.TTL_FLIGHT_MS);
+                LiveEngine.isPowerSave(ctx)
+                    ?15*60*1000L:DataProviders.TTL_FLIGHT_MS);
             new Thread(()->{
               refreshGenMine.set(gen);
               long threadStart=System.currentTimeMillis();
@@ -1694,7 +1701,8 @@ public final class Weather {
     private static void fetchIss(Context ctx)throws Exception{
         long now=System.currentTimeMillis();
         if(LiveLogic.ttlFresh(prefs(ctx).getLong("issTryAt",0),now,
-                DataProviders.TTL_ISS_MS))return;
+                LiveEngine.isPowerSave(ctx)
+                    ?15*60*1000L:DataProviders.TTL_ISS_MS))return;
         prefs(ctx).edit().putLong("issTryAt",now).apply();
         // v4.0.23 satelit selain ISS: Tiangong 48274 +
         // Hubble 20580 dari endpoint yang sama, dibedakan

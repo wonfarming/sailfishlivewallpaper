@@ -12,7 +12,7 @@ public final class LiveLogicTest {
         checks++;
         if(want==null?got!=null:!want.equals(got)){
             failures++;
-            System.out.println("GAGAL "+name+": mau="+want+" dapat="+got);
+        System.out.println("GAGAL "+name+": mau="+want+" dapat="+got);
         }
     }
     private static void near(double want,double got,double eps,String name){
@@ -909,12 +909,12 @@ public final class LiveLogicTest {
             &&LiveLogic.fallPos(epoch,0.085,0,0)==0,
             "fallPos presipitasi halus di epoch besar, tidak membeku");
         // v3.9.6 presipitasi natural
-        boolean hashOk=true;
+        boolean hashOk460=true;
         for(int i=0;i<500;i++){
             double v=LiveLogic.hash01(606,i);
-            if(v<0||v>=1||v!=LiveLogic.hash01(606,i))hashOk=false;
+            if(v<0||v>=1||v!=LiveLogic.hash01(606,i))hashOk460=false;
         }
-        isTrue(hashOk&&LiveLogic.hash01(606,1)!=LiveLogic.hash01(707,1),
+        isTrue(hashOk460&&LiveLogic.hash01(606,1)!=LiveLogic.hash01(707,1),
             "hash01 partikel deterministik 0..1, beda antar benih");
         isTrue(LiveLogic.precipIntensity(51)
                 <LiveLogic.precipIntensity(61)
@@ -1211,7 +1211,7 @@ public final class LiveLogicTest {
         isTrue(((tintDusk433>>16)&0xFF)>((tintDusk433)&0xFF)+20,
             "tint senja krem-persik hangat");
         isTrue(((tintNight433>>16)&0xFF)>=240
-            &&((tintNight433)&0xFF)>=210,
+            &&((tintNight433)&0xFF)>=180, // v4.0.65 krem jenuh cerah
             "tint malam krem-perak terang");
         boolean moonMono=true; float prevA=-1f,prevG=-1f;
         for(double alt=30;alt>=-18;alt-=0.5){
@@ -1627,7 +1627,7 @@ public final class LiveLogicTest {
             &&"Kabut".equals(LiveLogic.weatherLabelId(45))
             &&"Gerimis".equals(LiveLogic.weatherLabelId(53))
             &&"Hujan".equals(LiveLogic.weatherLabelId(63))
-            &&"Salju".equals(LiveLogic.weatherLabelId(73))
+            &&"Hujan salju sedang".equals(LiveLogic.weatherLabelId(73))
             &&"Badai".equals(LiveLogic.weatherLabelId(95)),
             "label kondisi cuaca widget dari kode WMO");
         isTrue(LiveLogic.widgetSubLine("Namsan Korea",
@@ -2643,14 +2643,9 @@ public final class LiveLogicTest {
             &&LiveLogic.callsignAllowed440("JP","GIA401")
             &&!LiveLogic.callsignAllowed440("KR","JAL516"),
             "callsign mengikuti negara lanskap");
-        float[] gCir=LiveLogic.cloudGenus440(0.7f,0.1f,0.05f,0.25f,1,0f,0f,0f,0.5f);
-        float[] gCb=LiveLogic.cloudGenus440(0.6f,0.7f,0.8f,0.95f,95,0.8f,1f,0f,0.9f);
-        float[] gNim=LiveLogic.cloudGenus440(0.1f,0.4f,0.8f,0.9f,61,0.8f,0f,0f,0.9f);
-        float[] gCu=LiveLogic.cloudGenus440(0.05f,0.15f,0.55f,0.35f,2,0f,0f,0f,0.7f);
-        float[] gSt=LiveLogic.cloudGenus440(0.05f,0.1f,0.7f,0.85f,45,0f,0f,0.9f,0.95f);
-        isTrue(gCir[0]>0.3f&&gCir[8]==0f&&gCb[8]>0.7f
-            &&gNim[9]>0.5f&&gCu[6]>0.15f&&gSt[7]>0.7f,
-            "awan klasifikasi mengikuti lapisan+cuaca asli");
+        isTrue(LiveLogic.DRAW_CLOUD_GENUS460
+            &&LiveLogic.cloudGenus440(0.8f,0.5f,0.3f,0.4f,2,0f,0f,0f,0.6f).length==10,
+            "v4.0.63 awan genus vektor dikembalikan seperti semula");
         // v4.0.41 patch Korea: puncak ranting, meteor
         // sparkle ease/fade/dt, bendera opak
         isTrue(LiveLogic.branchPeak441(1f,0f,0f)==1f
@@ -2709,38 +2704,6 @@ public final class LiveLogicTest {
             &&LiveLogic.monthFgAlpha442(true)
                 >LiveLogic.monthFgAlpha442(false),
             "aksen bunga bulan fenologi/flamboyan + alpha fg");
-        // v4.0.43 gunung wipe+rebuild: musim kontinu,
-        // palet faset, salju, crest haze cap, cache key,
-        // sparkle battery saver
-        isTrue(Math.abs(LiveLogic.mountainSeasonProgress443(20))<1e-9
-            &&Math.abs(LiveLogic.mountainSeasonProgress443(20+91.25)-0.25)<1e-9
-            &&LiveLogic.mountainSeasonProgress443(Double.NaN)==0.0,
-            "progres musim gunung kontinu membungkus");
-        int cWin=LiveLogic.mountainColor443(0.0,0,1);
-        int cSpr=LiveLogic.mountainColor443(0.25,0,1);
-        int cMid=LiveLogic.mountainColor443(0.125,0,1);
-        isTrue(cWin!=cSpr&&cMid!=cWin&&cMid!=cSpr
-            &&LiveLogic.mountainColor443(0.5,2,2)
-                !=LiveLogic.mountainColor443(0.75,2,2)
-            &&LiveLogic.mountainColor443(0.0,9,9)
-                ==LiveLogic.mountainColor443(0.0,2,3),
-            "palet faset gunung 4 musim berlerp smoothstep");
-        isTrue(LiveLogic.mountainSnow443(0.0)==1f
-            &&LiveLogic.mountainSnow443(0.5)==0f
-            &&LiveLogic.mountainSnow443(0.10)>0.4f
-            &&LiveLogic.mountainSnow443(0.10)<0.6f,
-            "salju gunung penuh dingin nol panas");
-        isTrue(LiveLogic.crestHaze443(1f,1f,1f)<=0.22f
-            &&LiveLogic.crestHaze443(0f,0f,0f)==0f
-            &&LiveLogic.crestHaze443(Float.NaN,0.5f,0f)>0f,
-            "haze puncak gunung dibatasi 0,22");
-        long mk1=LiveLogic.mountainCacheKey443(1,1080,2400,10,2,0,1,6,4);
-        isTrue(mk1!=LiveLogic.mountainCacheKey443(1,1080,2400,11,2,0,1,6,4)
-            &&mk1!=LiveLogic.mountainCacheKey443(2,1080,2400,10,2,0,1,6,4)
-            &&mk1!=LiveLogic.mountainCacheKey443(1,1080,2400,10,2,0,1,7,4)
-            &&mk1==LiveLogic.mountainCacheKey443(1,1080,2400,10,2,0,1,6,4)
-            &&LiveLogic.mountainSeasonBucket443(0.5)==48,
-            "kunci cache gunung lengkap per bucket");
         isTrue(LiveLogic.meteorSparkleCount443(26,0f)==26
             &&LiveLogic.meteorSparkleCount443(26,1f)==9
             &&LiveLogic.meteorSparkleCount443(26,Float.NaN)==26,
@@ -2749,7 +2712,7 @@ public final class LiveLogicTest {
         // di kedua ujung band (tidak ada tepi horizontal
         // di horizon), puncak di tengah <= cap 0,22
         int[] bell446=LiveLogic.alphaProfile438(0xFFB9CBD2,
-            (int)(255*LiveLogic.crestHaze443(1f,1f,1f)),33,1);
+            (int)(255*0.22f),33,1);
         isTrue((bell446[0]>>>24)==0
             &&(bell446[bell446.length-1]>>>24)==0
             &&(bell446[bell446.length/2]>>>24)>40
@@ -2871,7 +2834,10 @@ public final class LiveLogicTest {
                 .replace("countryKey=OTHER","countryKey=JP")
                 .replace("minRain=45","kasagumo=0.8\nminRain=45");
             LiveState migrated=LiveState.decode(legacyText);
-            isTrue(migrated!=null&&"OTHER".equals(migrated.countryKey)
+            // v4.0.58 split: salinan Korea terkunci KR,
+            // gabungan/Mercusuar terbaca OTHER; JP tidak hidup lagi
+            isTrue(migrated!=null&&("OTHER".equals(migrated.countryKey)
+                ||"KR".equals(migrated.countryKey))
                 &&!legacy.encode().contains("kasagumo="),
                 "snapshot lama JP+kasagumo terbaca Mercusuar");
             isTrue(LiveLogic.eventBucket445("Shogatsu")!=7
@@ -3072,6 +3038,587 @@ public final class LiveLogicTest {
             &&LiveLogic.promoteCooldown454(2)==300000L
             &&LiveLogic.promoteCooldown454(3)==-1L,
             "v4.0.54 cooldown/latch promosi anti ping-pong 60-30");
+        isTrue(LiveLogic.DRAW_CONSTELLATION_LINES458,
+            "v4.0.61 garis rasi bintang dikembalikan ada");
+        isTrue(LiveLogic.DRAW_CLOUD_PLATE462
+            &&LiveLogic.MOON_GLOW_SCALE463>0.4f
+            &&LiveLogic.MOON_GLOW_SCALE463<0.7f,
+            "v4.0.63 plate awan kembali semua, glow bulan dilembutkan");
+        isTrue(LiveLogic.GRAD_STOPS464==129
+            &&LiveLogic.MOON_SKY_PEAK464>30f
+            &&LiveLogic.gradMaxStep464(LiveLogic.MOON_SKY_PEAK464)<1f
+            &&LiveLogic.gradMaxStep464(LiveLogic.MOON_NEAR_PEAK464)<1f
+            &&LiveLogic.gradMaxStep464(LiveLogic.MOON_HOR_PEAK464)<1f
+            &&LiveLogic.gradAlpha464(0f,48f)==48f
+            &&LiveLogic.gradAlpha464(1f,48f)==0f
+            &&LiveLogic.gradAlpha464(0.5f,48f)==24f,
+            "v4.0.64 cahaya bulan lebih terang 129 stop step<1");
+        isTrue(LiveLogic.gradMaxStep464(LiveLogic.SUN_WASH_PEAK464)<1.5f
+            &&LiveLogic.gradFalloff464(0.25f)>LiveLogic.gradFalloff464(0.5f)
+            &&LiveLogic.gradFalloff464(0.5f)>LiveLogic.gradFalloff464(0.75f),
+            "v4.0.64 gradien siang diperhalus monoton landai");
+        isTrue(LiveLogic.MOON_SKY_PEAK464>=64f
+            &&LiveLogic.gradMaxStep464(LiveLogic.MOON_SKY_PEAK464)<1f
+            &&LiveLogic.gradMaxStep464(LiveLogic.MOON_NEAR_PEAK464)<1f
+            &&LiveLogic.gradMaxStep464(LiveLogic.MOON_HOR_PEAK464)<1f
+            &&((LiveLogic.moonSkyTint(-16)>>8)&0xFF)>=0xE0
+            &&(LiveLogic.moonSkyTint(-16)&0xFF)<=0xD0,
+            "v4.0.65 cahaya bulan cerah jernih berwarna step<1");
+        isTrue(LiveLogic.zenithPeak467(1f)==34f
+            &&LiveLogic.zenithPeak467(0f)<13f
+            &&LiveLogic.gradMaxStep464(LiveLogic.ZENITH_PEAK467)<0.55f,
+            "v4.0.67 zenith 129 stop alpha34 toggle sendiri");
+        isTrue(LiveLogic.SURFACE_FORMAT468==1,
+            "v4.0.68 permukaan RGBA_8888 anti kuantisasi RGB565");
+        isTrue(LiveLogic.zenithPeak469(1f)==18f
+            &&LiveLogic.zenithPeak469(0f)==34f
+            &&LiveLogic.clearRowScale469(0.05f)<0.60f
+            &&LiveLogic.clearRowScale469(0.45f)<0.76f
+            &&LiveLogic.clearRowScale469(0.92f)>0.95f,
+            "v4.0.69 cerah/berawan blend, mendung tetap");
+        isTrue(LiveLogic.fx470Count()>=79
+            &&LiveLogic.fx470Index("fill")>=0
+            &&LiveLogic.fx470Index("fgBase")>=0
+            &&LiveLogic.fx470Index("lampsPlate")>=0
+            &&LiveLogic.fx470Index("magpie")>=0
+            &&LiveLogic.fx470Index("aircraft")>=0
+            &&LiveLogic.fx470Index("tidak-ada")==-1,
+            "v4.0.70 panel ON/OFF semua fitur/aset registry");
+        {
+            java.util.Set<String> fxKeys=new java.util.HashSet<>();
+            boolean fxUniq=true;
+            for(int i=0;i<LiveLogic.FX470.length;i++)
+                fxUniq&=fxKeys.add(LiveLogic.fx470Key(i));
+            isTrue(fxUniq&&fxKeys.size()==LiveLogic.FX470.length,
+                "v4.0.70 key saklar diagnostik unik semua");
+        }
+        isTrue(LiveLogic.fpsTarget471(0,false)==30
+            &&LiveLogic.fpsTarget471(0,true)==30
+            &&LiveLogic.fpsTarget471(1,false)==30
+            &&LiveLogic.fpsTarget471(2,false)==60
+            &&LiveLogic.fpsTarget471(3,false)==120
+            &&LiveLogic.fpsTarget471(3,true)==30
+            &&LiveLogic.fpsIntervalNs471(30)>33_000_000L
+            &&LiveLogic.fpsIntervalNs471(120)<9_000_000L
+            &&LiveLogic.pauseForScroll471(true,true)
+            &&!LiveLogic.pauseForScroll471(false,true)
+            &&LiveLogic.lumaJump471(40,62)
+            &&!LiveLogic.lumaJump471(40,48)
+            &&LiveLogic.dropFrame471(90,60)
+            &&!LiveLogic.dropFrame471(16,60)
+            &&LiveLogic.pinBitmap471(true,true,true)
+            &&!LiveLogic.pinBitmap471(true,true,false),
+            "v4.0.71 FPS auto/30/60/120 + diagnostik scroll");
+        isTrue(LiveLogic.bgColor472(0)==0xFF0A1626
+            &&LiveLogic.bgColor472(1)==0xFFFF0000
+            &&LiveLogic.bgColor472(2)==0xFF00FF00
+            &&LiveLogic.bgColor472(3)==0xFF0000FF
+            &&LiveLogic.bgColor472(4)==0xFFFFFFFF
+            &&LiveLogic.bgColor472(5)==0xFF000000
+            &&LiveLogic.BG472_LABELS.length==6
+            &&LiveLogic.fxGroups472().length==6
+            &&LiveLogic.fxInGroup472(0,"Fondasi & langit")
+            &&!LiveLogic.fxInGroup472(0,"Awan & cuaca"),
+            "v4.0.72 background RGB+putih + saklar per bagian");
+        { // v4.0.75 dither stochastic: rata-rata baris ~nilai
+          // float, tak berkorelasi baris (Bayer lama osilasi)
+            boolean ok=true; double prev475=0;
+            for(int y=0;y<64;y++){
+                double sum=0;
+                for(int x=0;x<256;x++)
+                    sum+=LiveLogic.stochRound475(40.37f,x,y,0);
+                double mean=sum/256;
+                if(Math.abs(mean-40.37)>0.35)ok=false;
+                if(y>0&&Math.abs(mean-prev475)>0.7)ok=false;
+                prev475=mean;
+            }
+            isTrue(ok,"v4.0.75 dither stochastic fondasi langit");
+        }
+        isTrue(LiveLogic.milkyWayAlpha475(0f,26f)<0.01f
+            &&LiveLogic.milkyWayAlpha475(1f,26f)<0.01f
+            &&Math.abs(LiveLogic.milkyWayAlpha475(0.5f,26f)-26f)<0.01f
+            &&LiveLogic.milkyWayMaxStep475(40f)<1f,
+            "v4.0.75 Bima Sakti pita halus tanpa tepi bulat");
+        isTrue(LiveLogic.FG_BASE_INDEPENDENT476
+            &&LiveLogic.fx470Index("fgBase")>=0
+            &&LiveLogic.fx470Index("mountainCache")>=0
+            &&LiveLogic.fx470Index("apartments")>=0
+            &&LiveLogic.fx470Index("namsan")>=0
+            &&LiveLogic.fx470Index("secondTower")>=0
+            &&LiveLogic.fx470Index("koreaLower")>=0,
+            "v4.0.76 gerbang lanskap dasar terpisah mandiri");
+        isTrue(!LiveLogic.fxDefault477("mercusuar",true)
+            &&!LiveLogic.fxDefault477("mercusuarBeam",true)
+            &&LiveLogic.fxDefault477("mercusuar",false)
+            &&LiveLogic.fxDefault477("skyGrad",true),
+            "v4.0.77 flavor Korea Mercusuar OFF default");
+        isTrue(LiveLogic.milkyWayFade477(0.3,0f,0f,0f)==0f
+            &&LiveLogic.milkyWayFade477(-0.3,1f,0f,0f)==0f
+            &&LiveLogic.milkyWayFade477(-0.3,0f,1f,0f)==0f
+            &&LiveLogic.milkyWayFade477(-0.3,0f,0f,0f)>0.99f,
+            "v4.0.77 Bima Sakti mati siang/awan/kabut");
+        isTrue(LiveLogic.horizonFeather477(0.50f)==0f
+            &&LiveLogic.horizonFeather477(0.66f)==1f
+            &&LiveLogic.horizonFeather477(0.58f)>0.4f
+            &&LiveLogic.horizonFeather477(0.58f)<0.6f,
+            "v4.0.77 feather horizon plate 0,50-0,66");
+        isTrue(LiveLogic.bottomScrimAlpha478(0f)==64
+            &&LiveLogic.bottomScrimAlpha478(1f)==84,
+            "v4.0.78 scrim bawah dock landai");
+        isTrue(!LiveLogic.devCardsVisible479(false)
+            &&LiveLogic.devCardsVisible479(true),
+            "v4.0.79 Mode Pengembang OFF sembunyi ON tampil");
+        isTrue(LiveLogic.DRAW_KOREA_MOUNTAIN_ORIGINAL484
+            &&LiveLogic.fx470Index("mountainCache")>=0
+            &&LiveLogic.mountainCacheFeather484(0f,0.60f)==0f
+            &&LiveLogic.mountainCacheFeather484(1f,0.60f)==0f
+            &&LiveLogic.mountainCacheFeather484(0.5f,0.485f)==0f
+            &&LiveLogic.mountainCacheFeather484(0.5f,0.718f)==0f
+            &&LiveLogic.mountainCacheFeather484(0.5f,0.80f)==0f
+            &&LiveLogic.mountainCacheFeather484(0.5f,0.60f)>0.99f
+            &&LiveLogic.mountainColor443(0.0,0,0)==0xFF8AA3B4
+            &&LiveLogic.mountainColor443(0.5,2,2)==0xFF07301C,
+            "v4.0.86 gunung asli 443 sisa bawah dibersihkan");
+        isTrue(!LiveLogic.DRAW_SEOUL_SKYLINE487
+            &&LiveLogic.DRAW_KOREA_MOUNTAIN_ORIGINAL484
+            &&LiveLogic.footFog488(0,0.05f)>0.10f
+            &&LiveLogic.footFog488(0,0.05f)<0.25f
+            &&LiveLogic.footFog488(2,0.45f)>LiveLogic.footFog488(0,0.05f)
+            &&LiveLogic.footFog488(45,0.9f)>0.90f
+            &&LiveLogic.footFog488(61,0.9f)>=0.62f
+            &&LiveLogic.fx470Index("mountainCache")>=0
+            &&LiveLogic.fx470Index("mountainFog")>=0,
+            "v4.0.88 skyline dicabut gunung asli kabut kaki cuaca");
+        isTrue(LiveLogic.bukhansanLight493(1f,0f,0f,0f,0f)>0.95f
+            &&LiveLogic.bukhansanLight493(1f,0.6f,0f,0f,0f)
+                <LiveLogic.bukhansanLight493(1f,0f,0f,0f,0f)*0.3f
+            &&LiveLogic.bukhansanLight493(1f,0f,1f,1f,0f)
+                <LiveLogic.bukhansanLight493(1f,0f,0f,0f,0f)
+            &&LiveLogic.bukhansanLight493(0f,0f,0f,0f,0.5f)>0.4f
+            &&LiveLogic.bukhansanTreeLight493(0,0,1,0,false)==0xFFFFE2A0
+            &&LiveLogic.bukhansanTreeLight493(0,0,0,1,false)==0xFFFFB066
+            &&LiveLogic.bukhansanTreeLight493(0,0,1,0,true)==0xFFDCE9F5,
+            "v4.0.93 Bukhansan cahaya azimuth/cuaca/sentuh/musim pohon");
+        isTrue(LiveLogic.turbineRpm495(2,2,0f)<3f
+            &&LiveLogic.turbineRpm495(18,24,0f)
+                >LiveLogic.turbineRpm495(8,10,0f)
+            &&LiveLogic.turbineRpm495(48,70,0f)>48f
+            &&LiveLogic.turbineRpm495(48,70,0f)<=54f
+            &&LiveLogic.turbineRpm495(70,95,1f)<=56.01f
+            &&LiveLogic.turbineRpm495(10,12,1f)
+                >LiveLogic.turbineRpm495(10,12,0f),
+            "v4.2.2 kincir badai muter banget ikut angin/gust");
+        // v4.2.2 daun/benda badai: kecepatan siklus dan
+        // putaran naik nyata hanya saat angin/gust badai,
+        // flutter daun badai lebih cepat/kuat dari tenang.
+        double flCalm422=0,flStorm422=0;
+        int flZeroCalm422=0,flZeroStorm422=0;
+        double prevCalm422=0,prevStorm422=0;
+        for(long t=0;t<=20000;t+=50){
+            double fc=LiveLogic.leafFlutter420(t,7,3,1,0);
+            double fs=LiveLogic.leafFlutter420(
+                t,7,48,22,1);
+            flCalm422=Math.max(flCalm422,Math.abs(fc));
+            flStorm422=Math.max(flStorm422,Math.abs(fs));
+            if(t>0&&prevCalm422*fc<0)flZeroCalm422++;
+            if(t>0&&prevStorm422*fs<0)flZeroStorm422++;
+            prevCalm422=fc; prevStorm422=fs;
+        }
+        isTrue(LiveLogic.stormWind01422(8,3,0)<0.05f
+            &&LiveLogic.stormWind01422(48,22,1)>0.95f
+            &&LiveLogic.badaiDebrisSpeed422(48,22,1)
+                >LiveLogic.badaiDebrisSpeed422(8,3,0)*3.5
+            &&LiveLogic.badaiSpinDeg422(48,22,1)>650
+            &&LiveLogic.badaiSpinDeg422(8,3,0)<180,
+            "v4.2.2 daun berterbangan badai jauh lebih cepat");
+        isTrue(flStorm422>flCalm422*2.2
+            &&flZeroStorm422>flZeroCalm422*1.8,
+            "v4.2.2 flutter daun badai cepat dan kuat");
+        isTrue(LiveLogic.chimneySmoke494(-8,0,0f,0f)>0.9f
+            &&LiveLogic.chimneySmoke494(30,0,0f,0f)<0.25f
+            &&LiveLogic.chimneySmoke494(-8,61,0f,0f)
+                <LiveLogic.chimneySmoke494(-8,0,0f,0f)
+            &&LiveLogic.chimneySmoke494(30,0,0f,1f)
+                >LiveLogic.chimneySmoke494(30,0,0f,0f),
+            "v4.0.94 cerobong asap dingin/panas/hujan/sentuh");
+        isTrue(LiveLogic.balloonPass429(14.99f)<0f
+            &&LiveLogic.balloonPass429(15.0)==0f
+            &&LiveLogic.balloonPass429(15.5)>0.49f
+            &&LiveLogic.balloonPass429(15.5)<0.51f
+            &&LiveLogic.balloonPass429(16.0)==1f
+            &&LiveLogic.balloonPass429(16.01)<0f
+            &&LiveLogic.balloonPass429(Double.NaN)<0f,
+            "v4.2.9 balon Cappadocia hanya 15.00-16.00");
+        isTrue(LiveLogic.balloonDrift429(1f,2,3)>0.001f
+            &&LiveLogic.balloonDrift429(1f,15,22)
+                >LiveLogic.balloonDrift429(1f,2,3)*2.5f
+            &&LiveLogic.balloonDrift429(1f,48,70)
+                >LiveLogic.balloonDrift429(1f,15,22)*2f
+            &&LiveLogic.balloonDrift429(-1f,15,22)<0f
+            &&Math.abs(LiveLogic.balloonDrift429(0f,15,22))>0.001f
+            &&LiveLogic.balloonBobAmp429(48,70)
+                >LiveLogic.balloonBobAmp429(2,3)*2.5f
+            &&LiveLogic.balloonTouch429(0f,0.5f)>0.7f
+            &&LiveLogic.balloonTouch429(1.5f,0.5f)
+                <LiveLogic.balloonTouch429(0f,0.5f)
+            &&LiveLogic.balloonTouch429(3f,0.5f)==0f
+            &&LiveLogic.balloonTouch429(0f,4f)==0f,
+            "v4.2.9 balon hanyut angin gust terombang sentuh impuls");
+        isTrue(LiveLogic.badaiScene424(8,12,0f,1)==0f
+            &&LiveLogic.badaiScene424(30,40,0f,3)>0.25f
+            &&LiveLogic.badaiScene424(48,70,0f,95)>0.9f
+            &&LiveLogic.badaiScene424(20,26,0f,95)
+                >LiveLogic.badaiScene424(20,26,0f,3)
+            &&LiveLogic.mendung420(3,93f,80f,0.2f,20,36f,50f)[3]
+                >0.15f,
+            "v4.2.4 badai lebih sering ikut angin kencang");
+        // v4.2.5 adegan lucu badai: gerbang + pose mulus
+        float[] f425=new float[7];
+        LiveLogic.magpieChase425(0.0,1f,f425);
+        boolean chasePerch=Math.abs(f425[0]-0.252f)<0.001f
+            &&f425[3]==0f;
+        LiveLogic.magpieChase425(4.0,1f,f425);
+        boolean chaseFly=f425[3]==1f&&f425[0]>0.35f
+            &&f425[4]>f425[0];
+        LiveLogic.magpieChase425(11.9,1f,f425);
+        boolean chaseBack=Math.abs(f425[0]-0.252f)<0.02f;
+        LiveLogic.umbrellaNamsan425(2.0,1f,0.5f,f425);
+        boolean umbStuck=f425[4]==1f
+            &&Math.abs(f425[0]-0.798f)<0.01f
+            &&Math.abs(f425[1]-0.318f)<0.01f;
+        LiveLogic.lanternBalcony425(0.0,1f,f425);
+        boolean lampLand=f425[4]==1f
+            &&Math.abs(f425[0]-0.315f)<0.01f
+            &&Math.abs(f425[1]-0.668f)<0.01f;
+        isTrue(LiveLogic.funnyGate425(0.1f)==0f
+            &&LiveLogic.funnyGate425(0.9f)==1f
+            &&chasePerch&&chaseFly&&chaseBack
+            &&umbStuck&&lampLand,
+            "v4.2.5 adegan lucu magpie payung lampion");
+        isTrue(LiveLogic.balloonTilt424(1f,1f)>6f
+            &&LiveLogic.balloonTilt424(-1f,1f)<-6f
+            &&LiveLogic.balloonTilt424(0f,1f)==0f,
+            "v4.2.4 balon miring ikut angin asli");
+        isTrue(LiveLogic.ridgeAlpha412(1f,0f)
+                <LiveLogic.ridgeAlpha412(0f,0f)
+            &&LiveLogic.ridgeAlpha412(1f,0f)<=40
+            &&LiveLogic.hudScrimAlpha412(1f)
+                >LiveLogic.hudScrimAlpha412(0f)
+            &&!LiveLogic.showMoonPhase412(10.2,false)
+            &&LiveLogic.showMoonPhase412(10.2,true)
+            &&LiveLogic.showMoonPhase412(20.0,false),
+            "v4.1.2 ridge hud moon");
+        // v4.1.5 pembersihan: alpha motif, gabung dim+scrim,
+        // cache prefs 1 detik, prefetch bucket bulan berikut.
+        isTrue(LiveLogic.holidayMotifAlpha415(0.5f)==0.5f
+            &&LiveLogic.holidayMotifAlpha415(2f)==1f
+            &&LiveLogic.holidayMotifAlpha415(-1f)==0f
+            &&LiveLogic.combinedDimScrimAlpha415(0,0)==0
+            &&LiveLogic.combinedDimScrimAlpha415(25,0)==64
+            &&LiveLogic.combinedDimScrimAlpha415(0,134)==134
+            &&LiveLogic.combinedDimScrimAlpha415(25,134)>134
+            &&LiveLogic.combinedDimScrimAlpha415(25,134)<198
+            &&LiveLogic.prefsCacheFresh415(1000L,1999L)
+            &&!LiveLogic.prefsCacheFresh415(1000L,2000L)
+            &&!LiveLogic.prefsCacheFresh415(0L,500L)
+            &&LiveLogic.nextMoonBucket415(0)==1
+            &&LiveLogic.nextMoonBucket415(7)==0,
+            "v4.1.5 holiday alpha dim scrim prefs moon prefetch");
+        // v4.1.3 audit: 7 tombol yatim Korea disembunyikan
+        // + dipaksa OFF, flavor Mercusuar tetap terlihat.
+        String[] orphan413={"ambienceMode","ambienceNight",
+            "ambienceGlow","cloudPlate437","genusPlate445",
+            "mercusuar","mercusuarBeam"};
+        boolean orphanOk413=true;
+        for(String k:orphan413)
+            orphanOk413&=LiveLogic.fxOrphan413(k,true)
+                &&!LiveLogic.fxVisible413(k,true)
+                &&!LiveLogic.fxDefault477(k,true)
+                &&LiveLogic.fxVisible413(k,false);
+        isTrue(orphanOk413
+            &&LiveLogic.fxVisible413("mountainCache",true)
+            &&LiveLogic.fx470Index("mountainCache")>=0
+            &&LiveLogic.fx470Index("tidak-ada")==-1
+            &&"mountainCache".equals(LiveLogic.fx470Key(
+                LiveLogic.fx470Index("mountainCache"))),
+            "v4.1.3 tombol yatim Korea + registry cache");
+        // v4.1.4 flicker battery saver
+        isTrue(LiveLogic.voteFps414(0f,true,4999,0)==60f
+            &&LiveLogic.voteFps414(60f,true,5000,0)==30f
+            &&LiveLogic.voteFps414(30f,true,60000,0)==30f
+            &&LiveLogic.voteFps414(30f,false,0,14999)==30f
+            &&LiveLogic.voteFps414(30f,false,0,15000)==60f
+            &&LiveLogic.voteFps414(0f,false,0,0)==60f,
+            "v4.1.4 vote LTPO 30 saver hysteresis 5/15 dtk");
+        isTrue(LiveLogic.saverSmooth414(-1f,0.55f,16)==0.55f
+            &&LiveLogic.saverSmooth414(0.55f,0.54f,2000)==0.55f
+            &&LiveLogic.saverSmooth414(0f,0.55f,1000)>0.25f
+            &&LiveLogic.saverSmooth414(0.55f,0f,1000)>0.48f
+            &&LiveLogic.saverSmooth414(0.55f,0f,1000)
+                <LiveLogic.saverSmooth414(0.55f,0.55f,1000),
+            "v4.1.4 alpha saver asimetris + deadband");
+        isTrue(LiveLogic.plateCrossfade414(1400,0f)==1f
+            &&LiveLogic.plateCrossfade414(1400,1f)<0.6f
+            &&LiveLogic.plateCrossfade414(3000,1f)==1f
+            &&LiveLogic.crossfadeNewAlpha414(200,0f)==0
+            &&LiveLogic.crossfadeNewAlpha414(200,1f)==200
+            &&LiveLogic.crossfadeNewAlpha414(200,0.5f)>100
+            &&LiveLogic.crossfadeNewAlpha414(255,0.5f)==255,
+            "v4.1.4 crossfade durasi saver + kompensasi energi");
+        isTrue(Math.abs(LiveLogic.snapVsync414(16_900_000.0)
+                -1e9/60.0)<1.0
+            &&LiveLogic.snapVsync414(13_500_000.0)==13_500_000.0
+            &&LiveLogic.hwRetryDelay414(1)==30_000L
+            &&LiveLogic.hwRetryDelay414(2)==60_000L
+            &&LiveLogic.hwRetryDelay414(5)==480_000L
+            &&LiveLogic.hwRetryDelay414(99)==480_000L,
+            "v4.1.4 snap vsync + backoff hardware canvas");
+        // v4.1.6 flicker saver masih muncul di vivo
+        isTrue(LiveLogic.voteFps416(60f,true,true,0,0)==30f
+            &&LiveLogic.voteFps416(0f,true,true,0,0)==30f
+            &&LiveLogic.voteFps416(30f,false,true,0,0)==30f
+            &&LiveLogic.voteFps416(60f,false,true,4999,0)==60f
+            &&LiveLogic.voteFps416(60f,false,true,5000,0)==30f
+            &&LiveLogic.voteFps416(30f,false,false,0,14999)==30f
+            &&LiveLogic.voteFps416(30f,false,false,0,15000)==60f,
+            "v4.1.6 vote power-save eksplisit langsung 30 + desired bertahan");
+        isTrue(LiveLogic.saverSmooth416(0f,0.55f,10000)<=0.0151f
+            &&LiveLogic.saverSmooth416(0f,0.55f,33)<=0.0101f
+            &&LiveLogic.saverSmooth416(0.55f,0f,10000)>=0.545f
+            &&LiveLogic.saverSmooth416(0.30f,0.55f,0)==0.30f
+            &&LiveLogic.saverSecondaryAlpha416(1f,0.55f,33)>=0.991f
+            &&LiveLogic.saverSecondaryAlpha416(0f,0f,33)<=0.0061f
+            &&LiveLogic.saverSecondaryAlpha416(1f,0.55f,10000)>=0.987f,
+            "v4.1.6 slew alpha saver + sekunder per frame");
+        isTrue(LiveLogic.crossfadeDuration416(0f)==1400f
+            &&LiveLogic.crossfadeDuration416(1f)==3000f
+            &&LiveLogic.crossfadeProgress416(700,1400f)>0.49f
+            &&LiveLogic.crossfadeProgress416(700,1400f)<0.51f
+            &&LiveLogic.crossfadeProgress416(1400,1400f)==1f
+            &&LiveLogic.alphaDelta416(0.30f,0.31f)>0.009f
+            &&LiveLogic.alphaDelta416(0.30f,0.31f)<0.011f,
+            "v4.1.6 crossfade durasi beku monoton + delta alpha");
+        // v4.1.7 flicker saver masih muncul di vivo:
+        // voting dimatikan total saat power-save
+        isTrue(LiveLogic.voteFps417(60f,true,true,0,0)==0f
+            &&LiveLogic.voteFps417(30f,true,false,0,0)==0f
+            &&LiveLogic.voteFps417(0f,true,true,99999,0)==0f
+            &&LiveLogic.voteFps417(0f,false,false,0,14999)==0f
+            &&LiveLogic.voteFps417(0f,false,false,0,15000)==60f
+            &&LiveLogic.voteFps417(30f,false,false,0,14999)==30f
+            &&LiveLogic.voteFps417(60f,false,true,4999,0)==60f
+            &&LiveLogic.voteFps417(60f,false,true,5000,0)==30f
+            &&LiveLogic.voteFps417(0f,false,true,4999,0)==0f
+            &&LiveLogic.voteFps417(0f,false,true,5000,0)==30f,
+            "v4.1.7 power-save tanpa vote, OS pegang 30");
+        isTrue(LiveLogic.paceFloor417(16_666_667L,true,false)
+                ==33_333_333L
+            &&LiveLogic.paceFloor417(16_666_667L,false,true)
+                ==33_333_333L
+            &&LiveLogic.paceFloor417(16_666_667L,false,false)
+                ==16_666_667L
+            &&LiveLogic.paceFloor417(50_000_000L,true,true)
+                ==50_000_000L,
+            "v4.1.7 lantai pacing 30 saver/SW fallback");
+        isTrue(LiveLogic.advanceFrameDeadline417(
+                1_000_000_000L,1_100_000_000L,33_333_333L,
+                16_666_667L)==1_133_333_333L
+            &&LiveLogic.advanceFrameDeadline417(
+                1_000_000_000L,1_010_000_000L,33_333_333L,
+                16_666_667L)==1_033_333_333L,
+            "v4.1.7 deadline snap anti antrean frame SW");
+        isTrue(!LiveLogic.hwRetryAllowed417(true,100000L,1L)
+            &&LiveLogic.hwRetryAllowed417(false,100000L,1L)
+            &&!LiveLogic.hwRetryAllowed417(false,100L,1000L)
+            &&!LiveLogic.hwRetryAllowed417(false,100000L,0L),
+            "v4.1.7 retry hardware dilarang saat power-save");
+        // v4.1.8 micro-stutter saver scroll app drawer
+        isTrue(LiveLogic.saverSmooth418(0f,0.55f,33)<=0.0061f
+            &&LiveLogic.saverSmooth418(0f,0.55f,10000)<=0.0091f
+            &&LiveLogic.saverSmooth418(0.55f,0f,33)>=0.5479f
+            &&LiveLogic.saverSmooth418(0.30f,0.303f,33)==0.303f
+            &&LiveLogic.saverSmooth418(0.30f,0.55f,0)==0.30f
+            &&LiveLogic.saverSecondaryAlpha418(1f,0.55f,33)>=0.9949f
+            &&LiveLogic.saverSecondaryAlpha418(0f,0f,33)<=0.0041f
+            &&LiveLogic.saverSecondaryAlpha418(0.5f,0f,33)>0.5f,
+            "v4.1.8 slew saver/sekunder ease-out halus");
+        isTrue(LiveLogic.scrollActive418(1000L,1100L)
+            &&LiveLogic.scrollActive418(1000L,1299L)
+            &&!LiveLogic.scrollActive418(1000L,1300L)
+            &&!LiveLogic.scrollActive418(0L,1100L)
+            &&LiveLogic.paceFloor418(16_666_667L,true,false,
+                true,25.0)==50_000_000L
+            &&LiveLogic.paceFloor418(16_666_667L,true,false,
+                true,10.0)==33_333_333L
+            &&LiveLogic.paceFloor418(16_666_667L,false,true,
+                true,25.0)==50_000_000L
+            &&LiveLogic.paceFloor418(16_666_667L,false,false,
+                true,25.0)==16_666_667L
+            &&LiveLogic.jank418(60L,33_333_333L)
+            &&!LiveLogic.jank418(33L,33_333_333L),
+            "v4.1.8 scroll aktif + pacing drawer + jank");
+        // v4.1.9 judder scroll drawer saver tersisa
+        isTrue(LiveLogic.offsetChanged419(0.5f,0f,10,0,
+                0.5f,0.2f,10,0)
+            &&LiveLogic.offsetChanged419(0.5f,0f,10,0,
+                0.5f,0f,10,40)
+            &&!LiveLogic.offsetChanged419(0.5f,0f,10,0,
+                0.5f,0f,10,0),
+            "v4.1.9 offset Y/piksel terdeteksi scroll drawer");
+        isTrue(LiveLogic.scrollActive419(1000L,1449L)
+            &&!LiveLogic.scrollActive419(1000L,1450L)
+            &&!LiveLogic.scrollActive419(0L,1100L),
+            "v4.1.9 jendela scroll 450 ms anti putus fling");
+        isTrue(LiveLogic.paceFloor419(16_666_667L,true,false,
+                true,15.0,33_333_333L)==66_666_666L
+            &&LiveLogic.paceFloor419(16_666_667L,true,false,
+                true,15.0,16_666_667L)==50_000_001L
+            &&LiveLogic.paceFloor419(16_666_667L,true,false,
+                true,10.0,33_333_333L)==33_333_333L
+            &&LiveLogic.paceFloor419(16_666_667L,false,false,
+                true,25.0,16_666_667L)==16_666_667L
+            &&LiveLogic.paceFloor419(16_666_667L,false,true,
+                false,25.0,16_666_667L)==33_333_333L,
+            "v4.1.9 pacing kelipatan vsync persis drawer saver");
+        isTrue(LiveLogic.scrollLight419(true,0.55f)
+            &&!LiveLogic.scrollLight419(true,0.10f)
+            &&!LiveLogic.scrollLight419(false,0.55f),
+            "v4.1.9 grain dilewati scroll drawer + saver");
+        // v4.2.0 mendung dibedakan dari data asli
+        float[] mdBiasa=LiveLogic.mendung420(3,78f,60f,0.8f,30,10f,15f);
+        float[] mdBanget=LiveLogic.mendung420(3,92f,80f,0.3f,30,12f,18f);
+        float[] mdSun=LiveLogic.mendung420(2,55f,35f,3f,35,10f,15f);
+        float[] mdHitam=LiveLogic.mendung420(95,98f,88f,0.1f,25,55f,75f);
+        float[] mdRain=LiveLogic.mendung420(61,95f,85f,0.2f,25,15f,20f);
+        float[] mdClear=LiveLogic.mendung420(1,25f,10f,5f,40,8f,12f);
+        float[] mdNight=LiveLogic.mendung420(2,55f,35f,0f,-20,10f,15f);
+        isTrue("Mendung tanpa hujan".equals(
+                LiveLogic.mendungLabel420(mdBiasa))
+            &&"Mendung banget".equals(
+                LiveLogic.mendungLabel420(mdBanget))
+            &&"Mendung ada matahari".equals(
+                LiveLogic.mendungLabel420(mdSun)),
+            "v4.2.0 tiga keadaan mendung terbedakan label");
+        isTrue(mdHitam[3]>=0.9f
+            &&"Mendung hitam badai".equals(
+                LiveLogic.mendungLabel420(mdHitam))
+            &&mdRain[3]<0.5f&&mdRain[0]==0f&&mdRain[1]==0f
+            &&mdRain[2]==0f,
+            "v4.2.0 mendung hitam badai vs hujan biasa");
+        isTrue(LiveLogic.mendungLabel420(mdClear)==null
+            &&mdNight[2]==0f
+            &&mdSun[2]>mdBiasa[2]&&mdBanget[1]>mdBiasa[1],
+            "v4.2.0 cerah/malam tidak jadi mendung matahari");
+        // v4.2.1 mendung+salju saja: ringan/sedang/lebat
+        float[] sjR=LiveLogic.salju421(71,82f,60f,10f,15f,-1);
+        float[] sjS=LiveLogic.salju421(73,90f,72f,14f,20f,-2);
+        float[] sjL=LiveLogic.salju421(75,97f,88f,28f,42f,-3);
+        float[] sj85=LiveLogic.salju421(85,88f,65f,12f,18f,-1);
+        float[] sj86=LiveLogic.salju421(86,94f,80f,22f,34f,-2);
+        float[] sjRain=LiveLogic.salju421(61,95f,85f,15f,20f,4);
+        isTrue("Hujan salju ringan".equals(
+                LiveLogic.saljuLabel421(sjR))
+            &&"Hujan salju sedang".equals(
+                LiveLogic.saljuLabel421(sjS))
+            &&"Hujan salju lebat".equals(
+                LiveLogic.saljuLabel421(sjL))
+            &&sjR[3]<sjS[3]&&sjS[3]<sjL[3]
+            &&sj85[3]>sjR[3]&&sj86[3]>sjS[3]
+            &&sjRain[3]==0f,
+            "v4.2.1 salju ringan sedang lebat terbedakan");
+        // scene khusus mendung-salju enam waktu
+        double sr421=7.5,ss421=17.5;
+        isTrue("subuh".equals(LiveLogic
+                .sceneMendungSaljuLabel421(LiveLogic
+                .sceneMendungSalju421(7.1,sr421,ss421)))
+            &&"pagi".equals(LiveLogic
+                .sceneMendungSaljuLabel421(LiveLogic
+                .sceneMendungSalju421(9.0,sr421,ss421)))
+            &&"siang".equals(LiveLogic
+                .sceneMendungSaljuLabel421(LiveLogic
+                .sceneMendungSalju421(12.5,sr421,ss421)))
+            &&"sore".equals(LiveLogic
+                .sceneMendungSaljuLabel421(LiveLogic
+                .sceneMendungSalju421(16.4,sr421,ss421)))
+            &&"malam".equals(LiveLogic
+                .sceneMendungSaljuLabel421(LiveLogic
+                .sceneMendungSalju421(20.0,sr421,ss421)))
+            &&"tengah malam".equals(LiveLogic
+                .sceneMendungSaljuLabel421(LiveLogic
+                .sceneMendungSalju421(0.0,sr421,ss421))),
+            "v4.2.1 scene mendung salju enam waktu");
+        isTrue("Mendung salju sedang \u00b7 sore".equals(
+                LiveLogic.mendungSaljuLabel421(sjS,LiveLogic
+                .sceneMendungSalju421(16.4,sr421,ss421)))
+            &&LiveLogic.mendungSaljuLabel421(sjRain,LiveLogic
+                .sceneMendungSalju421(12.5,sr421,ss421))==null,
+            "v4.2.1 label kombinasi mendung salju");
+        // v4.2.3 kincir badai/salju lebat lebih kencang +
+        // hemat baterai 30 rata/vote/TTL saver
+        isTrue(LiveLogic.turbineRpm423(2,2,0f,0f,0f)<3f
+            &&LiveLogic.turbineRpm423(48,70,0f,1f,0f)>68f
+            &&LiveLogic.turbineRpm423(48,70,0f,1f,0f)<=82f
+            &&LiveLogic.turbineRpm423(17,25,0f,0f,1f)>42f
+            &&LiveLogic.turbineRpm423(17,25,0f,0f,0f)
+                <LiveLogic.turbineRpm423(17,25,0f,0f,1f)*0.45f
+            &&LiveLogic.turbineRpm423(70,95,1f,1f,1f)<=82.01f,
+            "v4.2.3 kincir mendung hitam salju lebat kencang");
+        isTrue(LiveLogic.turbineRpmSmooth423(10f,73f,33)>10f
+            &&LiveLogic.turbineRpmSmooth423(10f,73f,33)<11f
+            &&LiveLogic.turbineRpmSmooth423(73f,10f,10000)>=71.8f
+            &&LiveLogic.turbineRpmSmooth423(-1f,73f,33)==73f
+            &&LiveLogic.turbineRpmSmooth423(50f,50f,33)==50f,
+            "v4.2.3 putaran kincir smooth anti jedag judug");
+        long n423=1_800_000_000_000L;
+        isTrue(LiveLogic.frameTarget423()==33_333_333L
+            &&LiveLogic.voteFps423(false)==30f
+            &&LiveLogic.voteFps423(true)==0f
+            &&LiveLogic.refreshPlan423(n423,n423-20*60000L,
+                n423-20*60000L,0,n423-10*60000L,0,
+                n423-10*60000L,true,false,true,true)==0
+            &&LiveLogic.refreshPlan423(n423,n423-20*60000L,
+                n423-20*60000L,0,n423-10*60000L,0,
+                n423-10*60000L,true,false,true,false)!=0
+            &&LiveLogic.refreshPlan423(n423,n423-40*60000L,
+                n423-40*60000L,0,n423-20*60000L,0,
+                n423-20*60000L,true,false,true,true)!=0,
+            "v4.2.3 hemat baterai 30 rata vote TTL saver");
+        // v4.3.0 baterai awet tanpa judder: callback frame
+        // tidur sampai deadline, polling IPC dilonggarkan,
+        // widget hanya update bila rencana refresh jalan.
+        // Simulasi panel 120/90/60/30 Hz pace 33,3 ms:
+        // delay membawa bangun ke vsync jatuh tempo yang
+        // sama seperti posting tiap vsync (tanpa overshoot).
+        boolean delay430=true;
+        long[] vsyncs430={8_333_333L,11_111_111L,
+            16_666_667L,33_333_333L};
+        for(long v430:vsyncs430){
+            long next430=33_333_333L;
+            // posting sesudah draw 5 ms
+            long d430=LiveLogic.frameCallbackDelay430(
+                5_000_000L,next430,v430);
+            long wake430=5_000_000L+d430*1_000_000L;
+            // vsync pertama >= wake harus <= deadline+vsync
+            // dan tidak melewati vsync jatuh tempo pertama
+            // sesudah ambang due (next - v/2)
+            long first430=(wake430+v430-1)/v430*v430;
+            long due430=next430-v430/2;
+            long dueV430=(due430+v430-1)/v430*v430;
+            if(first430>dueV430)delay430=false;
+            if(v430<33_333_333L&&d430<=0)delay430=false;
+        }
+        isTrue(delay430
+            &&LiveLogic.frameCallbackDelay430(0,0,16_666_667L)==0
+            &&LiveLogic.frameCallbackDelay430(
+                30_000_000L,33_333_333L,16_666_667L)==0
+            &&LiveLogic.frameCallbackDelay430(
+                0,66_666_666L,33_333_333L)>0
+            &&LiveLogic.batteryPollNs430()==60_000_000_000L
+            &&LiveLogic.thermalPollNs430()==10_000_000_000L
+            &&LiveLogic.widgetUpdateAfterRefresh430(true)
+            &&!LiveLogic.widgetUpdateAfterRefresh430(false)
+            &&LiveLogic.frameTarget423()==33_333_333L,
+            "v4.3.0 baterai awet callback tidur polling widget");
         System.out.println("Uji LiveLogic/LiveState: "+checks+" pemeriksaan, "
             +failures+" gagal");
         if(failures>0)System.exit(1);

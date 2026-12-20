@@ -344,8 +344,6 @@ app/src/main/assets/detail445/sky-moon4.webp	893698	54964eb0418c8eacd7676eba2ca6
 app/src/main/assets/detail445/sky-moon5.webp	1021102	8ea78829574eb889e48fe157a464aedb12782b4529e8cceffa2956607e3b0156
 app/src/main/assets/detail445/sky-moon6.webp	1280082	c14deeb5ee827dba596aa8e37f2bf50c474167198ac83d8c1287e2245116dc46
 app/src/main/assets/detail445/sky-moon7.webp	1461004	dbf3f19615e276b66d02f3747d54496002c9dcaec8b1d27fa9413d17aeeed4f1
-app/src/main/assets/landscapes/KR-lamps.png	175859	dc560b50e52ccdd63f3192076bd3bcc7a4fd1f350589080f09170a84696d62ea
-app/src/main/assets/landscapes/KR.png	1737127	a01eb35eefdd575a091a783723fd13e4e22ff50cc0f0e455d8a4628be4db6c89
 app/src/main/assets/scene-foreground.png	422573	c8404430676dbc6a33b2c4dd34c8b45ff6899bac862bb26e4c10f383cca7cfdf
 app/src/main/assets/sprites/LICENSES.txt	1908	d6e4c1f56feb4e1304c55c1807cbb31fbba4c089000eb863b4d415a36df02ad6
 app/src/main/assets/sprites/branch-autumn.png	967092	f87376407a80b7db6661df3261261fb57a5c9fc69e1ff491feb7505437866569
@@ -369,3 +367,5 @@ app/src/main/assets/sprites/magpie-fly-9.png	134977	77d9eb5c6023a9e87aea8708035a
 app/src/main/assets/sprites/magpie.png	186271	e10de3381fa01927ed1ebc59534aac18c3d4b3be22a895f8d733689cf5d64500
 app/src/main/assets/sprites/sailboat.png	293211	4a1756d9b36d203c0c9cb5b083cbf2684510f3cffd859bd36b4b5604e9920cc3
 app/src/main/assets/sprites/santa-sleigh-cc0.png	171645	5f6eb5b72d5599ff24f864f4f443d254e02c45d0c03f54e3a0be0876474ede32
+app/src/main/assets/landscapes/KR-lamps.png	753767	854feae1853d36e6d2693a9e71a23623e26428a3c2a74c93e091fead5e7484ce
+app/src/main/assets/landscapes/KR.png	3298230	f161aa577959b60e397f0e7d5ba10d0e5bfe3ce8ba7747fa7df96f09df422314

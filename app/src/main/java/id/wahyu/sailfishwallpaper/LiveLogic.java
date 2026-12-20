@@ -88,6 +88,11 @@ public final class LiveLogic {
     // 8 cumulonimbus,9 nimbus. Bobot 0..1 dari lapisan awan
     // asli (tinggi/menengah/rendah) + cuaca + kelembapan:
     // bentuk berubah mengikuti data, bukan dekorasi diam.
+    // v4.0.60 lapisan awan genus Korea DIBUANG total
+    // (keputusan Wahyu); cloudGenus440 + helper jitter/
+    // cap/skala v4.0.57 dihapus, renderer tidak menggambar
+    // baris wisp genus di scene mana pun.
+    public static final boolean DRAW_CLOUD_GENUS460=true;
     public static float[] cloudGenus440(float high,float mid,
             float low,float cloudF,int weatherCode,float rainF,
             float stormF,float fogF,float humidity01){
@@ -111,6 +116,772 @@ public final class LiveLogic {
         if(precip&&weatherCode<95&&g[9]<0.25f)g[9]=0.25f;
         for(int i=0;i<10;i++)g[i]=clamp01f(g[i]);
         return g;
+    }
+    // v4.0.61 garis rasi bintang DIKEMBALIKAN ada
+    // (keputusan Wahyu 2026-12-19, membalikkan v4.0.58):
+    // tabel CONSTEL423 25 pasangan + loop drawLine
+    // alpha 52 di drawStars422 digambar lagi.
+    public static final boolean DRAW_CONSTELLATION_LINES458=true;
+    // v4.0.62 SEMUA plate awan full-screen detail437
+    // (cloud-*) DAN detail445 (cloud-*-dawn/day/dusk/
+    // night + sky-moon*) DINONAKTIFKAN: pita diagonal
+    // tetap terlihat di v4.0.61 walau tinggal satu
+    // plate. Jenis awan klasifikasi tidak digambar
+    // sebagai plate full-screen lagi; awan tinggal
+    // bank kecil matahari/bulan + plate cuaca Korea
+    // (alpha nol di separuh atas, bukan pita).
+    public static final boolean DRAW_CLOUD_PLATE462=true;
+    // v4.0.63 cahaya bulan dilembutkan: skala alpha glow
+    // langit bulan 0,55 dari semula, feather lebih lebar
+    // di renderer; tanpa tepi keras/banding pita.
+    public static final float MOON_GLOW_SCALE463=0.55f;
+    // v4.0.64 cahaya bulan LEBIH TERANG tapi ngeblend:
+    // langit mengikuti warna bulan saat bulan berjalan.
+    // Profil alpha radial kontinu smootherstep terbalik,
+    // disampel 129 stop di renderer: step antar-stop
+    // maksimum = 1,875*peak/128 (peak 48 -> 0,70 level),
+    // jauh di bawah tangga 8 stop lama (step maks 7).
+    public static final int GRAD_STOPS464=129;
+    public static final float MOON_SKY_PEAK464=64f; // v4.0.65 48->64 lebih cerah, step maks 0,94<1
+    public static final float MOON_NEAR_PEAK464=40f; // v4.0.65 30->40
+    public static final float MOON_HOR_PEAK464=44f; // v4.0.65 34->44
+    public static final float SUN_WASH_PEAK464=86f;
+    public static float gradFalloff464(float u){
+        float x=clamp01f(u);
+        // 1 - smootherstep(x): turunan nol di kedua ujung,
+        // turun sangat landai, tanpa tangga/step terbaca
+        float sm=x*x*x*(x*(x*6f-15f)+10f);
+        return 1f-sm;
+    }
+    public static float gradAlpha464(float u,float peak){
+        return Math.max(0f,peak)*gradFalloff464(u);
+    }
+    public static float gradMaxStep464(float peak){
+        float prev=gradAlpha464(0f,peak), mx=0f;
+        for(int i=1;i<GRAD_STOPS464;i++){
+            float a=gradAlpha464(i/(float)(GRAD_STOPS464-1),peak);
+            mx=Math.max(mx,Math.abs(prev-a)); prev=a;
+        }
+        return mx;
+    }
+    // v4.0.75 Bima Sakti: temuan Wahyu wisp bulat-bulat
+    // bertumpuk bikin gradien bulat-bulat. Diganti pita
+    // diagonal halus: profil alpha melintang sin^2
+    // (nol + turunan nol di kedua tepi, puncak di tengah),
+    // disampel 129 stop, step antar-stop <0,7 level
+    // untuk peak simulasi maksimum.
+    public static float milkyWayAlpha475(float u,float peak){
+        float x=clamp01f(u);
+        double s=Math.sin(Math.PI*x);
+        return Math.max(0f,peak)*(float)(s*s);
+    }
+    public static float milkyWayMaxStep475(float peak){
+        float prev=milkyWayAlpha475(0f,peak), mx=0f;
+        for(int i=1;i<GRAD_STOPS464;i++){
+            float a=milkyWayAlpha475(
+                i/(float)(GRAD_STOPS464-1),peak);
+            mx=Math.max(mx,Math.abs(prev-a)); prev=a;
+        }
+        return mx;
+    }
+    // v4.0.67 biang pita dari panel diagnostik: zenith
+    // depth lama 33 stop alpha maks ~56 tidak ter-toggle,
+    // kuantisasi blok terbaca pita di semua OFF. Sekarang
+    // 129 stop kontinu (step maks 34*1,875/128=0,50 level
+    // profil alpha; step luminansi di atas langit gelap
+    // <0,3 level), alpha maks 56->34, toggle sendiri.
+    public static final float ZENITH_PEAK467=34f;
+    // v4.0.68 permukaan wallpaper/pratinjau dipaksa
+    // RGBA_8888 (PixelFormat.RGBA_8888=1): default
+    // RGB565 mengkuantisasi gradien langit jadi blok
+    // +1 level periode +-112px (pita semua OFF Wahyu).
+    public static final int SURFACE_FORMAT468=1;
+    // v4.0.76 gerbang lanskap dipisah (temuan Wahyu):
+    // fgBase hanya plate dasar; gunung/apartemen/Namsan/
+    // menara/foreground saklarnya sendiri-sendiri.
+    public static final boolean FG_BASE_INDEPENDENT476=true;
+    // v4.0.77 flavor Korea terkunci: Scene/Sorot
+    // Mercusuar OFF secara default (saklar tetap bisa
+    // dinyalakan manual dari panel diagnostik).
+    public static boolean fxDefault477(String key,
+            boolean koreaFlavor){
+        if(fxOrphan413(key,koreaFlavor))return false;
+        return true;
+    }
+    // v4.1.3 audit keras: tombol yatim di flavor Korea.
+    // Ambience element sudah dihapus (mode selalu auto),
+    // plate awan detail437/445 hanya Mercusuar dan asetnya
+    // di-strip dari split Korea, scene/sorot Mercusuar
+    // lintas-scene. Panel menyembunyikan ketujuhnya dan
+    // renderer memaksanya OFF di Korea; registry dipertahankan
+    // agar indeks/prefs lama stabil dan flavor Mercusuar utuh.
+    public static boolean fxOrphan413(String key,
+            boolean koreaFlavor){
+        if(!koreaFlavor||key==null)return false;
+        return "ambienceMode".equals(key)
+            ||"ambienceNight".equals(key)
+            ||"ambienceGlow".equals(key)
+            ||"cloudPlate437".equals(key)
+            ||"genusPlate445".equals(key)
+            ||"mercusuar".equals(key)
+            ||"mercusuarBeam".equals(key);
+    }
+    public static boolean fxVisible413(String key,
+            boolean koreaFlavor){
+        return !fxOrphan413(key,koreaFlavor);
+    }
+    // v4.0.77 Bima Sakti redam/mati otomatis: siang
+    // (elev>=0), awan tebal, kabut/hujan/badai. Profil
+    // sin^2 129 stop tetap, tanpa batas kotak.
+    public static float milkyWayFade477(double elev,
+            float cloudF,float fogF,float precipF){
+        float night=clamp01f((float)((-elev-0.02)/0.20));
+        night=night*night*(3f-2f*night);
+        float cf=clamp01f(cloudF);
+        float clear=1f-cf*cf*(3f-2f*cf);
+        float fog=1f-clamp01f(fogF);
+        float precip=1f-clamp01f(precipF);
+        return night*clear*fog*fog*precip;
+    }
+    // v4.0.77 feather horizon plate langit/daratan:
+    // alpha plate memudar smoothstep di pita horizon
+    // v 0,50..0,66, nol di langit atas, penuh di
+    // daratan. Dipakai mask plate supaya transisi
+    // antar-pass tidak menyisakan garis horizontal.
+    // v4.0.78 scrim bawah dock/ikon: mulai lebih
+    // landai 0,88h, alpha ujung 84 malam / 64 siang,
+    // detail jalan/air tetap terbaca.
+    public static int bottomScrimAlpha478(float nightF){
+        return Math.round(64f+20f*clamp01f(nightF));
+    }
+    // v4.0.79 Mode Pengembang/Analisis: kartu saklar
+    // diagnostik + Simulasi FPS hanya tampil saat ON;
+    // OFF (default) disembunyikan, fungsi saklar tetap.
+    /** v4.0.43 gunung Korea wipe+rebuild vektor: progres
+     *  musim kontinu 0..1 (0=dingin puncak ~20 Jan,
+     *  0,25=semi, 0,5=panas, 0,75=gugur, membungkus ke
+     *  dingin). Scrub seasonProgress mengalir smoothstep,
+     *  tidak snap di batas bulan/musim. */
+    public static double mountainSeasonProgress443(double doy){
+        if(Double.isNaN(doy)||Double.isInfinite(doy))return 0.0;
+        double p=((doy-20.0)%365.0+365.0)%365.0/365.0;
+        return p;
+    }
+    private static int lerpArgb443(int a,int b,double t){
+        double u=Math.max(0.0,Math.min(1.0,t));
+        u=u*u*(3.0-2.0*u); // smoothstep antar jangkar musim
+        int r=(int)Math.round(((a>>16)&0xFF)
+            +(((b>>16)&0xFF)-((a>>16)&0xFF))*u);
+        int g=(int)Math.round(((a>>8)&0xFF)
+            +(((b>>8)&0xFF)-((a>>8)&0xFF))*u);
+        int bl=(int)Math.round((a&0xFF)+((b&0xFF)-(a&0xFF))*u);
+        return 0xFF000000|(r<<16)|(g<<8)|bl;
+    }
+    /** Warna faset gunung 3 lapis x 4 musim, interpolasi
+     *  kontinu. layer 0=M0 belakang,1=M1 tengah,2=M2 depan;
+     *  kind 0=lit,1=mid,2=shadow/crevice,3=salju/es.
+     *  Semi sage-biru keabuan (bunga ceri menonjol), panas
+     *  zamrud pekat, gugur terakota-russet-slate ungu,
+     *  dingin dongker-indigo-slate. Tanpa outline: beda
+     *  nilai antar bidang yang membentuk faset. */
+    public static int mountainColor443(double progress,
+            int layer,int kind){
+        int li=Math.max(0,Math.min(2,layer));
+        int ki=Math.max(0,Math.min(3,kind));
+        // [musim dingin,semi,panas,gugur][lapis][kind]
+        int[][][] pal={
+          {{0xFF8AA3B4,0xFF6A8698,0xFF4E6678,0xFFF2F7FA},
+           {0xFF5E7C90,0xFF466274,0xFF324A5C,0xFFE4EEF5},
+           {0xFF425E70,0xFF2E4858,0xFF1E3444,0xFFD6E4EE}},
+          {{0xFF8FB8A4,0xFF6FA08E,0xFF4A7A72,0xFFDFEDE6},
+           {0xFF5E9A72,0xFF3E7A58,0xFF2A5A44,0xFFDCEBE0},
+           {0xFF3E7A52,0xFF265C3E,0xFF173D2A,0xFFD2E4D8}},
+          {{0xFF6FAE9C,0xFF4E8A7A,0xFF35685E,0xFFE8F2EE},
+           {0xFF2E8A5A,0xFF176B42,0xFF0E4A2E,0xFFE0EEE4},
+           {0xFF1B6038,0xFF0F4A2A,0xFF07301C,0xFFD8E8DC}},
+          {{0xFFA87A68,0xFF86645E,0xFF5E4A56,0xFFE6DCD2},
+           {0xFFB06A3E,0xFF8A4E30,0xFF5A3428,0xFFE2D2C2},
+           {0xFF7A4A2E,0xFF5A3624,0xFF3A241C,0xFFDAC8B8}}};
+        double p=Double.isNaN(progress)?0.0
+            :((progress%1.0)+1.0)%1.0;
+        double x=p*4.0;
+        int i=(int)Math.floor(x)%4;
+        double fr=x-Math.floor(x);
+        fr=fr*fr*(3.0-2.0*fr); // v4.0.52 lerp musim smoothstep
+        return lerpArgb443(pal[i][li][ki],
+            pal[(i+1)%4][li][ki],fr);
+    }
+    /** Bobot bidang salju/es gunung: penuh di dingin,
+     *  memudar smoothstep ke semi/gugur, nol di panas. */
+    public static float mountainSnow443(double progress){
+        double p=Double.isNaN(progress)?0.0
+            :((progress%1.0)+1.0)%1.0;
+        double d=Math.min(p,1.0-p); // jarak ke jangkar dingin
+        double u=Math.max(0.0,Math.min(1.0,(0.20-d)/0.20));
+        return (float)(u*u*(3.0-2.0*u));
+    }
+    /** Haze di puncak gunung dibatasi crestHazeCap 0,22
+     *  walau awan/hujan/salju/kabut penuh: siluet tidak
+     *  melebur rata. Kaki lembah boleh lebih tebal
+     *  (kabut terpisah), puncak tidak. */
+    public static float crestHaze443(float cloudF,
+            float precipF,float fogF){
+        float cf=Float.isNaN(cloudF)?0f
+            :Math.max(0f,Math.min(1f,cloudF));
+        float pf=Float.isNaN(precipF)?0f
+            :Math.max(0f,Math.min(1f,precipF));
+        float ff=Float.isNaN(fogF)?0f
+            :Math.max(0f,Math.min(1f,fogF));
+        float v=0.22f*Math.max(cf,Math.max(pf,ff));
+        return Math.min(0.22f,v);
+    }
+    public static int mountainSeasonBucket443(double progress){
+        double p=Double.isNaN(progress)?0.0
+            :((progress%1.0)+1.0)%1.0;
+        return ((int)Math.floor(p*96.0))%96;
+    }
+    /** Kunci cache gunung lengkap: scene, ukuran,
+     *  seasonBucket, timeBucket, eventBucket,
+     *  weatherBucket, densityBucket, resolutionScale.
+     *  Entry lama tanpa bucket ini tidak pernah cocok,
+     *  jadi sisa gunung lama tidak nyangkut hot-reload/
+     *  scrub/rapid scene-switch. */
+    public static long mountainCacheKey443(int sceneId,
+            int width,int height,int seasonBucket,
+            int timeBucket,int eventBucket,int weatherBucket,
+            int densityBucket,int resolutionScaleQ){
+        long k=0x443L;
+        int[] v={sceneId,width,height,seasonBucket,timeBucket,
+            eventBucket,weatherBucket,densityBucket,
+            resolutionScaleQ};
+        for(int x:v)k=k*1000003L^(x&0xFFFFFFFFL);
+        return k;
+    }
+
+    // v4.0.84 feather sisa kotak cache gunung ASLI 443
+    // (desain bentuk/palet tidak diubah): alpha pengali
+    // 0 di tepi atas cache (v<=0,485), dasar konten
+    // (v>=0,718) dan tepi kiri/kanan (x<=0 / x>=1),
+    // 1 di badan gunung. Smoothstep semua sisi.
+    public static final boolean DRAW_KOREA_MOUNTAIN_ORIGINAL484=true;
+    public static float mountainCacheFeather484(float x,float v){
+        float side=clamp01f(Math.min(x,1f-x)/0.012f);
+        side=side*side*(3f-2f*side);
+        float top=clamp01f((v-0.485f)/0.030f);
+        top=top*top*(3f-2f*top);
+        float bottom=clamp01f((0.718f-v)/0.028f); // v4.0.86 sisa bawah dibersihkan
+        bottom=bottom*bottom*(3f-2f*bottom);
+        return side*top*bottom;
+    }
+    // v4.0.88 skyline dicabut (Wahyu: gak cocok),
+    // gunung asli kembali + kabut tipis kaki gunung
+    // mengikuti cuaca: cerah sangat tipis, berawan
+    // sedang, kabut/hujan paling tebal.
+    public static final boolean DRAW_SEOUL_SKYLINE487=false;
+    public static float footFog488(int weatherCode,float cloudF){
+        float cf=clamp01f(cloudF);
+        float base=0.16f+0.34f*cf;
+        if(weatherCode==45||weatherCode==48)base=0.95f;
+        else if((weatherCode>=51&&weatherCode<=67)
+            ||(weatherCode>=80&&weatherCode<=86)||weatherCode>=95)
+            base=Math.max(base,0.62f);
+        else if(weatherCode>=71&&weatherCode<=77)
+            base=Math.max(base,0.50f);
+        return Math.max(0f,Math.min(1f,base));
+    }
+    // v4.0.93 Bukhansan interaktif: kuat cahaya di strip x
+    // mengikuti azimuth matahari/bulan (gauss jarak), cuaca
+    // (awan/kabut meredupkan), sentuhan (denyut hangat lokal).
+    public static float bukhansanLight493(float strength,float dist,
+            float cloudF,float fogF,float touch){
+        float d=Math.max(0f,Math.min(1f,dist));
+        float g=(float)Math.exp(-d*d*5.5f);
+        float wx=(1f-0.65f*clamp01f(cloudF))*(1f-0.55f*clamp01f(fogF));
+        return Math.max(0f,Math.min(1f,
+            clamp01f(strength)*g*wx+clamp01f(touch)*g));
+    }
+    // warna cahaya mengikuti pohon/musim: dingin pucat,
+    // semi sage, panas hijau-emas, gugur amber.
+    public static int bukhansanTreeLight493(float win,float spr,
+            float sum,float aut,boolean moon){
+        if(moon)return 0xFFDCE9F5;
+        int[] cols={0xFFDCE8EE,0xFFCDE8B8,0xFFFFE2A0,0xFFFFB066};
+        float[] w={win,spr,sum,aut}; float r=0,g=0,b=0,tw=0;
+        for(int i=0;i<4;i++){float x=Math.max(0f,w[i]);tw+=x;
+            r+=((cols[i]>>16)&0xFF)*x;g+=((cols[i]>>8)&0xFF)*x;b+=(cols[i]&0xFF)*x;}
+        if(tw<=0f)return cols[2];
+        return 0xFF000000|((int)(r/tw)<<16)|((int)(g/tw)<<8)|(int)(b/tw);
+    }
+    // v4.0.94 cerobong apartemen interaktif: asap kuat
+    // saat dingin/pemanas, tipis saat panas, hujan/kabut
+    // meredam, sentuhan menambah kepulan sesaat.
+    public static float chimneySmoke494(double tempC,
+            int weatherCode,float fogF,float touch){
+        float cold=clamp01f((float)((14.0-tempC)/22.0));
+        float base=0.16f+0.84f*cold;
+        if((weatherCode>=51&&weatherCode<=67)
+            ||(weatherCode>=80&&weatherCode<=86)||weatherCode>=95)
+            base*=0.45f;
+        else if(weatherCode>=71&&weatherCode<=77)base*=0.75f;
+        base*=1f-0.45f*clamp01f(fogF);
+        return Math.max(0f,Math.min(1f,
+            base+0.45f*clamp01f(touch)));
+    }
+    // v4.2.2 angin efektif badai untuk kincir+daun:
+    // gustExcess = selisih gust di atas angin rata-rata
+    // (jalur ranting/daun renderer memang mengirim
+    // selisih itu). Badai kode petir menambah dorongan,
+    // tetapi kecepatan tetap terutama dari angin/gust
+    // asli atau simulasi chip, bukan label cuaca saja.
+    public static double stormWindKmh422(double windKmh,
+            double gustExcessKmh,double stormF){
+        double v=Double.isFinite(windKmh)
+            ?Math.max(0,windKmh):0;
+        double g=Double.isFinite(gustExcessKmh)
+            ?Math.max(0,gustExcessKmh):0;
+        double st=Double.isFinite(stormF)
+            ?Math.max(0,Math.min(1,stormF)):0;
+        return v+g*0.65+st*22.0;
+    }
+    /** 0 = angin biasa, 1 = badai kencang penuh.
+     *  Mulai terasa di atas ~24 km/jam efektif dan
+     *  penuh sekitar 68 km/jam efektif. */
+    public static float stormWind01422(double windKmh,
+            double gustExcessKmh,double stormF){
+        return ramp01((float)stormWindKmh422(
+            windKmh,gustExcessKmh,stormF),24f,68f);
+    }
+    // v4.0.95 kincir angin Jeju/Pyeongchang di lereng
+    // landai kiri gunung. v4.2.2 koreksi Wahyu dari
+    // screenshot mendung hitam badai: kurva lama mentok
+    // 18 rpm sehingga terlihat pelan. Cut-in tetap
+    // pelan, angin sedang naik nyata, badai 48 km/jam
+    // + gust ~70 mencapai ~51 rpm (muter banget, masih
+    // terbaca di 30 FPS saver: ~10 derajat/frame).
+    // gustKmh di sini total gust, bukan selisih.
+    public static float turbineRpm495(double windKmh,
+            double gustKmh,float touch){
+        double wind=Double.isFinite(windKmh)
+            ?Math.max(0,windKmh):0;
+        double gust=Double.isFinite(gustKmh)
+            ?Math.max(wind,gustKmh):wind;
+        double v=wind+(gust-wind)*0.65;
+        float f=clamp01f((float)((v-3.0)/45.0));
+        float rpm=1.5f+50f*(float)Math.pow(f,1.65);
+        return Math.min(56f,rpm+7f*clamp01f(touch));
+    }
+    // v4.2.3 koreksi Wahyu screenshot mendung hitam
+    // badai + salju lebat: kincir masih kurang kencang.
+    // Akarnya scene salju lebat simulasi anginnya hanya
+    // 17 km/jam (rpm ~13) dan badai 48+gust70 mentok
+    // ~51 rpm. Sekarang bobot mendung hitam + salju
+    // lebat ikut mendorong angin efektif kincir dan
+    // kurva badai naik ke ~73 rpm; angin biasa tetap
+    // pelan (2 km/jam <3 rpm, 18+gust24 ~18 rpm).
+    public static float turbineRpm423(double windKmh,
+            double gustKmh,float touch,float blackF,
+            float snowHeavyF){
+        double wind=Double.isFinite(windKmh)
+            ?Math.max(0,windKmh):0;
+        double gust=Double.isFinite(gustKmh)
+            ?Math.max(wind,gustKmh):wind;
+        double v=wind+(gust-wind)*0.65
+            +28.0*clamp01f(blackF)
+            +20.0*clamp01f(snowHeavyF);
+        float f=clamp01f((float)((v-3.0)/52.0));
+        float rpm=1.5f+72f*(float)Math.pow(f,1.45);
+        return Math.min(82f,rpm+7f*clamp01f(touch));
+    }
+    /** v4.2.3 putaran kincir smooth anti jedag-judug:
+     *  rpm tampil di-slew ease-out tau 0,9 dtk, delta
+     *  maks 22 rpm/detik, dt ter-clamp 50 ms. Gust/bobot
+     *  badai yang berayun dan frame drop tidak membuat
+     *  sudut meloncat; badai penuh tetap tercapai ~3 dtk. */
+    public static float turbineRpmSmooth423(float prev,
+            float target,long dtMs){
+        float t=Float.isNaN(target)?0f
+            :Math.max(0f,Math.min(82f,target));
+        if(prev<0||Float.isNaN(prev))return t;
+        long dt=Math.max(0L,Math.min(50L,dtMs));
+        if(dt==0)return prev;
+        double k=1.0-Math.exp(-dt/900.0);
+        float next=prev+(t-prev)*(float)k;
+        float maxDelta=22f*dt/1000f;
+        if(next>prev+maxDelta)next=prev+maxDelta;
+        if(next<prev-maxDelta)next=prev-maxDelta;
+        return next;
+    }
+    // v4.2.3 hemat baterai vivo: wallpaper tidak lagi
+    // promosi 60 fps. Presentasi selalu 30 fps rata
+    // (interval kelipatan vsync persis seperti pacing
+    // saver v4.1.9, tanpa pola judder) dan vote panel
+    // 30 supaya LTPO ikut turun; power-save eksplisit
+    // tetap TANPA vote (OS memegang, v4.1.7). Beban
+    // draw+komposisi separuh dari mode 60 lama, gambar
+    // per frame tidak berubah.
+    public static long frameTarget423(){
+        return 33_333_333L;
+    }
+    public static float voteFps423(boolean explicitPowerSave){
+        return explicitPowerSave?0f:30f;
+    }
+    // v4.3.0 baterai awet saat terpasang, tanpa judder:
+    // presentasi tetap 30 fps rata (v4.2.3), tetapi
+    // Choreographer tidak lagi membangunkan thread render
+    // di SETIAP vsync panel (60/90/120x/dtk) hanya untuk
+    // memeriksa deadline. Callback berikutnya ditidurkan
+    // (postFrameCallbackDelayed) sampai mendekati deadline
+    // gambar; bangunnya tetap ter-align vsync dan ambang
+    // due lama (nextDraw - vsync/2) tidak berubah, jadi
+    // interval presentasi persis sama, tanpa pola judder.
+    // Delay dihitung dari waktu posting (sesudah draw),
+    // bukan frameTime, dan dikurangi margin 1 ms supaya
+    // tidak overshoot melewati vsync jatuh tempo.
+    /** Delay callback frame berikutnya (ms); 0 = posting
+     *  seketika (deadline sudah dekat/lewat atau vsync
+     *  tidak diketahui). */
+    public static long frameCallbackDelay430(long nowNs,
+            long nextDrawNs,long vsyncNs){
+        if(vsyncNs<=0||nextDrawNs<=nowNs)return 0L;
+        long wakeNs=nextDrawNs-vsyncNs/2L-1_000_000L;
+        long delayNs=wakeNs-nowNs;
+        if(delayNs<=vsyncNs)return 0L;
+        return delayNs/1_000_000L;
+    }
+    /** Polling IPC perangkat v4.3.0: level baterai berubah
+     *  lambat dan power-save/charging masuk lewat broadcast
+     *  (invalidasi seketika), jadi sticky intent baterai
+     *  cukup 1x/60 dtk (dulu 10 dtk); thermal 1x/10 dtk
+     *  (dulu 5 dtk), pacing EMA tetap menjaga judder. */
+    public static long batteryPollNs430(){
+        return 60_000_000_000L;
+    }
+    public static long thermalPollNs430(){
+        return 10_000_000_000L;
+    }
+    /** Widget hanya di-update force bila refresh benar-
+     *  benar menjalankan rencana kanal (data bisa berubah);
+     *  rencana kosong (cache segar) tidak memukul IPC
+     *  AppWidgetManager 10 varian tiap cek 60 dtk. */
+    public static boolean widgetUpdateAfterRefresh430(
+            boolean planRan){
+        return planRan;
+    }
+    /** Kecepatan siklus daun/benda berterbangan badai:
+     *  pengali fase terintegrasi renderer. Tenang 0,75x,
+     *  badai penuh ~3,15x (lintas layar ~2-4 dtk,
+     *  bukan 7-12,5 dtk seperti v4.2.1). */
+    public static double badaiDebrisSpeed422(double windKmh,
+            double gustExcessKmh,double stormF){
+        return 0.75+2.40*stormWind01422(
+            windKmh,gustExcessKmh,stormF);
+    }
+    /** Putaran daun/benda berterbangan (derajat/detik):
+     *  dulu rotasi hanya ~4 derajat/detik. Badai penuh
+     *  ~720 derajat/detik mengikuti angin/gust. */
+    public static double badaiSpinDeg422(double windKmh,
+            double gustExcessKmh,double stormF){
+        float s=stormWind01422(windKmh,gustExcessKmh,stormF);
+        return 150.0+570.0*s*s;
+    }
+    // v4.2.9 balon udara Cappadocia interaktif: keluar
+    // 15.00-16.00 saja (koreksi Wahyu, dulu 15.00-18.00
+    // dan posisinya cuma mengikuti progres jam sehingga
+    // terasa diam). Progres 0..1 hanya untuk fade masuk/
+    // keluar; posisi hanyut diintegrasikan renderer dari
+    // angin/gust asli + impuls sentuh di bawah ini.
+    public static float balloonPass429(double hour){
+        if(!Double.isFinite(hour)||hour<15.0||hour>16.0)
+            return -1f;
+        return clamp01f((float)(hour-15.0));
+    }
+    /** Kecepatan hanyut balon (fraksi lebar layar/detik,
+     *  bertanda arah timur). Angin tenang tetap hanyut
+     *  pelan terlihat, angin/gust kencang jauh lebih
+     *  cepat; arah utara/selatan (east~0) tetap bergerak
+     *  menyamping pelan, tidak membeku. */
+    public static float balloonDrift429(float windEast,
+            double windKmh,double gustKmh){
+        float e=Float.isFinite(windEast)
+            ?Math.max(-1f,Math.min(1f,windEast)):0f;
+        double wind=Double.isFinite(windKmh)
+            ?Math.max(0.0,Math.min(120.0,windKmh)):0.0;
+        double gust=Double.isFinite(gustKmh)
+            ?Math.max(wind,Math.min(160.0,gustKmh)):wind;
+        double eff=wind+Math.max(0.0,gust-wind)*0.55;
+        double speed=0.0016+0.00034*eff;
+        double dir=(e<0?-1.0:1.0)*(0.35+0.65*Math.abs(e));
+        return (float)(dir*speed);
+    }
+    /** Amplitudo terombang balon (fraksi tinggi layar):
+     *  tenang halus, gust/badai jelas naik-turun. */
+    public static float balloonBobAmp429(double windKmh,
+            double gustKmh){
+        double wind=Double.isFinite(windKmh)
+            ?Math.max(0.0,Math.min(120.0,windKmh)):0.0;
+        double gust=Double.isFinite(gustKmh)
+            ?Math.max(wind,Math.min(160.0,gustKmh)):wind;
+        double eff=wind+Math.max(0.0,gust-wind)*0.7;
+        return (float)(0.004+0.00028*eff);
+    }
+    /** Impuls sentuh dekat balon 0..1: kuat sesaat lalu
+     *  meluruh halus ~3 detik (burner + terangkat +
+     *  terdorong menyamping), tanpa lompat/jedag. */
+    public static float balloonTouch429(float ageSec,
+            float distInR){
+        if(!Float.isFinite(ageSec)||!Float.isFinite(distInR)
+                ||ageSec<0f||ageSec>=3f||distInR>3.2f)
+            return 0f;
+        float near=1f-distInR/3.2f;
+        float decay=1f-ageSec/3f;
+        return near*decay*decay*(3f-2f*decay);
+    }
+    // v4.1.2 stroke ridge gunung: siang cerah sangat
+    // tipis (feather+haze), malam lebih tegas terbaca.
+    public static int ridgeAlpha412(float dayF,float cloudF){
+        float d=clamp01f(dayF), cf=clamp01f(cloudF);
+        return Math.round(150f-118f*d*(1f-0.55f*cf));
+    }
+    // v4.1.5 alpha motif hari libur per-motif (pengganti
+    // saveLayer layar-penuh): faktor redup cuaca ter-clamp.
+    public static float holidayMotifAlpha415(float holDim){
+        return clamp01f(holDim);
+    }
+    // v4.1.5 scrim HUD + dim manual satu pass: alpha gabungan
+    // 1-(1-dim)(1-scrim), sama hasil tumpukan dua pass lama.
+    public static int combinedDimScrimAlpha415(int dimPercent,
+            int scrimAlpha){
+        float d=clamp01f(dimPercent/100f);
+        float sc=clamp01f(scrimAlpha/255f);
+        return Math.round(255f*(1f-(1f-d)*(1f-sc)));
+    }
+    // v4.1.5 cache prefs renderer: segar bila <1 detik.
+    public static boolean prefsCacheFresh415(long lastMs,
+            long nowMs){
+        return lastMs>0&&nowMs>=lastMs&&nowMs-lastMs<1000L;
+    }
+    // v4.1.5 bucket sky-moon berikutnya untuk prefetch.
+    public static int nextMoonBucket415(int bucket){
+        return ((bucket%8)+8+1)%8;
+    }
+    // v4.1.2 scrim HUD bawah lokal lebih terbaca.
+    public static int hudScrimAlpha412(float nightF){
+        return Math.round(96f+38f*clamp01f(nightF));
+    }
+    // v4.1.2 fase bulan hanya ditampilkan malam/senja
+    // atau simulasi/pratinjau, tidak menyesatkan siang.
+    public static boolean showMoonPhase412(double hour,
+            boolean simulation){
+        if(simulation)return true;
+        double hr=((hour%24)+24)%24;
+        return hr<6.5||hr>17.5;
+    }
+    public static boolean devCardsVisible479(boolean devOn){
+        return devOn;
+    }
+    public static float horizonFeather477(float v){
+        float t=clamp01f((v-0.50f)/0.16f);
+        return t*t*(3f-2f*t);
+    }
+    // v4.0.69 garis horizontal hanya cerah/berawan
+    // (video Wahyu): zenith/haze/baris genus paling
+    // kuat saat clearF tinggi & cf rendah, gradien
+    // langit gelap landai terbaca tangga. Dilembutkan
+    // khusus jalur cerah; mendung/hujan/kabut tetap.
+    public static float zenithPeak469(float clearF){
+        float cf=clamp01f(clearF);
+        return 18f+16f*(1f-cf); // cerah 18, mendung 34
+    }
+    public static float clearRowScale469(float cloudF){
+        return 0.55f+0.45f*clamp01f(cloudF);
+    }
+    // v4.0.75 fondasi langit satu bitmap cache: dither
+    // stochastic rounding hash per piksel tak berkorelasi
+    // baris (Bayer 4x4 lama rata-rata barisnya berosilasi
+    // terbaca pita). Rata-rata baris = nilai float persis,
+    // step antar-baris <1 level.
+    public static float ditherHash475(int x,int y,int ch){
+        int h=x*374761393+y*668265263+ch*(int)2246822519L;
+        h=(h^(h>>13))*1274126177;
+        return ((h^(h>>16))&0xFFFF)/65536f;
+    }
+    public static int stochRound475(float v,int x,int y,int ch){
+        int r=(int)Math.floor(v+ditherHash475(x,y,ch));
+        return r<0?0:(r>255?255:r);
+    }
+    // v4.0.70 panel diagnostik ON/OFF dikembalikan +
+    // saklar SEMUA fitur/aset (keputusan Wahyu): setiap
+    // lapisan yang digambar renderer punya gerbang toggle,
+    // semua OFF = layar kosong polos satu warna (fill).
+    // Registry satu sumber: panel MainActivity dan gerbang
+    // SceneRenderer membaca daftar yang sama persis.
+    // Format baris: grup|key|label Indonesia.
+    public static final String[] FX470={
+        "Fondasi & langit|fill|Fill latar polos",
+        "Fondasi & langit|skyGrad|Gradien langit dasar",
+        "Fondasi & langit|zenith|Kedalaman zenith",
+        "Fondasi & langit|hazeHorizon|Haze horizon",
+        "Fondasi & langit|twilight|Pita senja/fajar (twilight)",
+        "Fondasi & langit|antisolar|Cahaya antisolar + Belt of Venus",
+        "Fondasi & langit|crepuscular|Sinar krepuskular",
+        "Fondasi & langit|superSky|Langit super (super-sky)",
+        "Fondasi & langit|ambienceMode|Bitmap mode ambience",
+        "Fondasi & langit|ambienceNight|Tint malam mode ambience",
+        "Fondasi & langit|ambienceGlow|Glow mode ambience",
+        "Matahari, bulan & bintang|sunDisc|Cakram matahari",
+        "Matahari, bulan & bintang|sunGlow|Glow cahaya matahari",
+        "Matahari, bulan & bintang|moonDisc|Cakram bulan",
+        "Matahari, bulan & bintang|moonLight|Cahaya bulan menyatu langit",
+        "Matahari, bulan & bintang|moonHalo|Halo bulan",
+        "Matahari, bulan & bintang|moonOcclusion|Helai awan depan bulan + gerhana",
+        "Matahari, bulan & bintang|skyMoon|Plate sky-moon (langit bulan)",
+        "Matahari, bulan & bintang|stars|Bintang",
+        "Matahari, bulan & bintang|constellation|Garis rasi bintang",
+        "Matahari, bulan & bintang|milkyWay|Bima Sakti",
+        "Matahari, bulan & bintang|planets|Planet",
+        "Matahari, bulan & bintang|shooting|Bintang jatuh",
+        "Matahari, bulan & bintang|iss|ISS",
+        "Matahari, bulan & bintang|starlink|Starlink train",
+        "Matahari, bulan & bintang|lightning|Kilat petir",
+        "Awan & cuaca|genusVector|Awan genus vektor (klasifikasi)",
+        "Awan & cuaca|cloudPlate437|Plate awan detail437",
+        "Awan & cuaca|genusPlate445|Plate genus detail445",
+        "Awan & cuaca|cloudBank|Bank awan matahari/bulan",
+        "Awan & cuaca|genericCloud|Helai awan generik",
+        "Awan & cuaca|cloudShadow|Bayangan awan",
+        "Awan & cuaca|fogBands|Pita kabut cuaca",
+        "Awan & cuaca|mountainFog|Kabut gunung Korea",
+        "Awan & cuaca|morningFog|Kabut pagi",
+        "Awan & cuaca|hazeAqi|Haze AQI kota",
+        "Awan & cuaca|hwangsa|Hwangsa (debu kuning)",
+        "Awan & cuaca|precip|Presipitasi (hujan/salju/badai)",
+        "Awan & cuaca|snowAccum|Tumpukan salju tanah",
+        "Awan & cuaca|seasonGround|Tanah salju musim dingin",
+        "Awan & cuaca|seasonWash|Wash musim",
+        "Awan & cuaca|seasonParticles|Partikel musim (pollen/daun)",
+        "Awan & cuaca|cloudyDim|Gelapan mendung",
+        "Awan & cuaca|wet|Kebasahan sesudah hujan",
+        "Awan & cuaca|branchDrip|Tetesan ranting",
+        "Awan & cuaca|dew|Embun pagi",
+        "Lanskap & aset|fgBase|Lanskap dasar KR.png gaya sekarang (plate detail437/445)",
+        "Lanskap & aset|sceneDetail437|Plate scene detail437 (musim/cuaca/bulan)",
+        "Lanskap & aset|nightGlow|Glow malam plate (night-glow)",
+        "Lanskap & aset|expansion445|Plate expansion445 (jam/cuaca/angin/event)",
+        "Lanskap & aset|vectorRich|Detail vektor foreground",
+        "Lanskap & aset|mountainCache|Background apartemen Seoul + Bukhansan interaktif",
+        "Lanskap & aset|apartments|Apartemen/gedung Korea",
+        "Lanskap & aset|secondTower|Menara kecil Korea",
+        "Lanskap & aset|namsan|Namsan Tower",
+        "Lanskap & aset|superGround|Tanah super (super-ground)",
+        "Lanskap & aset|koreaLower|Foreground bawah Korea (vegetasi/jalur)",
+        "Lanskap & aset|koreaDetail|Detail Korea (cerobong/pohon/salju/asap)",
+        "Lanskap & aset|animals|Hewan Korea",
+        "Lanskap & aset|mercusuar|Scene Mercusuar",
+        "Lanskap & aset|mercusuarBeam|Sorot Mercusuar",
+        "Lanskap & aset|morningCalm|Morning Calm (kabut danau)",
+        "Lanskap & aset|morningLake|Danau Morning Calm",
+        "Lanskap & aset|eoksae|Ilalang eoksae",
+        "Objek & foreground|aircraft|Pesawat + contrail + callsign",
+        "Objek & foreground|helicopter|Helikopter / kendaraan langit",
+        "Objek & foreground|birds|Burung",
+        "Objek & foreground|branch|Cabang + daun Korea",
+        "Objek & foreground|magpie|Magpie / crane",
+        "Objek & foreground|v26Extras|Ekstra v2.6 (kelopak/kunang-kunang)",
+        "Objek & foreground|holiday|Hari besar / event / bendera",
+        "Objek & foreground|fireworks|Kembang api",
+        "Objek & foreground|drone|Drone teks / formasi",
+        "Objek & foreground|satellite|Satelit",
+        "Lampu & akhir|lampsPlate|Lampu KR-lamps gaya sekarang",
+        "Lampu & akhir|twinkle|Lampu jendela + jalan (twinkle)",
+        "Lampu & akhir|namsanLamp|Lampu Namsan + beacon merah",
+        "Lampu & akhir|grain|Grain film + wash Sailfish",
+        "Lampu & akhir|dimManual|Peneduh manual",
+        "Lampu & akhir|infoText|Teks info wallpaper",
+    };
+    public static int fx470Count(){ return FX470.length; }
+    // v4.1.3: registry diurai SEKALI. Dulu fx470Key() split
+    // regex tiap panggilan dan fxReload470 memanggilnya 80x
+    // tiap 400 ms di thread gambar (alokasi String[]/regex
+    // berkala = GC/jank/flicker OriginOS), fx() linear scan.
+    private static final String[] FX470_GROUPS=new String[FX470.length];
+    private static final String[] FX470_KEYS=new String[FX470.length];
+    private static final String[] FX470_LABELS=new String[FX470.length];
+    private static final java.util.Map<String,Integer> FX470_INDEX=
+        new java.util.HashMap<>();
+    static{
+        for(int i=0;i<FX470.length;i++){
+            String[] f=FX470[i].split("\\|",3);
+            FX470_GROUPS[i]=f[0]; FX470_KEYS[i]=f[1];
+            FX470_LABELS[i]=f[2]; FX470_INDEX.put(f[1],i);
+        }
+    }
+    public static String fx470Group(int i){ return FX470_GROUPS[i]; }
+    public static String fx470Key(int i){ return FX470_KEYS[i]; }
+    public static String fx470Label(int i){ return FX470_LABELS[i]; }
+    public static int fx470Index(String key){
+        Integer i=key==null?null:FX470_INDEX.get(key);
+        return i==null?-1:i;
+    }
+    // v4.0.72 background warna RGB + putih + saklar
+    // per bagian (keputusan Wahyu): warna latar kosong
+    // diagnostik supaya pita kelihatan di atas tiap warna.
+    // Mode: 0 semula (gelap), 1 merah, 2 hijau, 3 biru,
+    // 4 putih, 5 hitam.
+    public static final String[] BG472_LABELS={
+        "Semula","Merah","Hijau","Biru","Putih","Hitam"};
+    public static int bgColor472(int mode){
+        switch(mode){
+            case 1: return 0xFFFF0000;
+            case 2: return 0xFF00FF00;
+            case 3: return 0xFF0000FF;
+            case 4: return 0xFFFFFFFF;
+            case 5: return 0xFF000000;
+            default: return 0xFF0A1626;
+        }
+    }
+    // Kelompok saklar v4.0.70 untuk saklar per bagian.
+    public static String[] fxGroups472(){
+        java.util.List<String> g=new java.util.ArrayList<>();
+        for(int i=0;i<FX470.length;i++){
+            String grp=fx470Group(i);
+            if(!g.contains(grp))g.add(grp);
+        }
+        return g.toArray(new String[0]);
+    }
+    public static boolean fxInGroup472(int i,String grp){
+        return fx470Group(i).equals(grp);
+    }
+    // v4.0.71 saklar simulasi FPS + diagnostik scroll
+    // (uji non-rilis, keputusan Wahyu). Mode: 0 Auto,
+    // 1=30, 2=60, 3=120 FPS. Auto mengikuti hemat
+    // baterai/sistem: power-save -> 30 stabil (guard),
+    // normal -> 30 pratinjau hemat seperti semula.
+    public static int fpsTarget471(int mode,boolean powerSave){
+        if(mode==1)return 30;
+        if(mode==2)return powerSave?30:60;
+        if(mode==3)return powerSave?30:120;
+        return 30;
+    }
+    public static long fpsIntervalNs471(int fps){
+        int f=Math.max(1,Math.min(240,fps));
+        return 1_000_000_000L/f;
+    }
+    public static boolean pauseForScroll471(boolean pauseOn,
+            boolean scrolling){ return pauseOn&&scrolling; }
+    public static boolean lumaJump471(int prevLuma,int luma){
+        return prevLuma>=0&&Math.abs(luma-prevLuma)>=18;
+    }
+    public static boolean dropFrame471(long frameGapMs,int fps){
+        if(fps<=0)return false;
+        return frameGapMs>Math.max(50L,2500L/fps);
+    }
+    public static boolean pinBitmap471(boolean pinOn,
+            boolean decodePending,boolean hasOld){
+        return pinOn&&decodePending&&hasOld;
+    }
+    public static float zenithPeak467(float clearF){
+        float cf=Math.max(0f,Math.min(1f,clearF));
+        return ZENITH_PEAK467*(0.35f+0.65f*cf);
     }
     private static float clamp01f(float v){
         if(Float.isNaN(v))return 0f;
@@ -2278,24 +3049,42 @@ public final class LiveLogic {
         // komponen frekuensi tinggi 2,17 rad/dtk yang
         // membuat ujung ranting bergetar kasar dibuang,
         // tinggal dua gelombang lambat yang menyatu halus.
-        double period=17.0-5.0*inten; // v4.0.39 lebih lambat: 17 dtk tenang -> 12 dtk badai
+        // v4.2.2 hanya badai kencang yang dipercepat:
+        // ayunan dasar 17->12 dtk seperti sebelumnya,
+        // lalu komponen gust cepat ditambah sebanding
+        // stormWind01422. Amplitudo tetap dibatasi di
+        // bawah, jadi daun/ranting bergetar cepat tanpa
+        // melompat jauh dari pivot magpie.
+        float storm422=stormWind01422(
+            windKmh,gustKmh,stormF);
+        double period=17.0-5.0*inten-5.5*storm422;
         double osc=Math.sin(t/period*Math.PI*2)
             +0.20*Math.sin(t*0.41+1.7)
-            +0.04*Math.sin(t*0.93+4.1)*(0.4+0.6*inten);
-        double sway=amp*dir*osc/1.35;
+            +0.04*Math.sin(t*0.93+4.1)*(0.4+0.6*inten)
+            +0.30*storm422*Math.sin(
+                t*(3.2+4.8*storm422)+0.7);
+        double sway=amp*dir*osc/(1.35+0.30*storm422);
         return Math.max(-0.75,Math.min(0.75,sway)); // v4.0.39
     }
     /** Flutter daun -1..1 per daun (seed beda fase): tenang
-     *  bergetar tipis, angin kencang/badai bergetar nyata. */
+     *  bergetar tipis, angin kencang/badai bergetar nyata.
+     *  v4.2.2: frekuensi badai dinaikkan dari maks
+     *  ~0,83 Hz menjadi ~1,9 Hz komponen cepat. Renderer
+     *  mengirim fase terintegrasi (bukan epoch mentah)
+     *  supaya perubahan angin tidak membuat fase lompat. */
     public static double leafFlutter420(long nowMs,double seed,
             double windKmh,double gustKmh,double stormF){
         double inten=branchWindIntensity(windKmh,gustKmh,stormF);
+        float storm422=stormWind01422(
+            windKmh,gustKmh,stormF);
         if(!Double.isFinite(seed))seed=0;
         double t=nowMs/1000.0;
-        // v4.0.25 flutter daun ikut diperlambat halus
-        double f=0.62*Math.sin(t*(1.1+1.7*inten)+seed*2.39)
-            +0.38*Math.sin(t*(2.4+2.8*inten)+seed*5.71);
-        return f*(0.22+0.78*inten);
+        double f=0.58*Math.sin(t*(1.1+1.7*inten
+                +3.4*storm422)+seed*2.39)
+            +0.42*Math.sin(t*(2.4+2.8*inten
+                +6.8*storm422)+seed*5.71);
+        return f*Math.min(1.0,0.22+0.78*inten
+            +0.25*storm422);
     }
     /** Bob magpie hinggap (fraksi tinggi layar): napas +
      *  goyangan gust, membesar ikut angin, tidak lepas. */
@@ -2848,8 +3637,8 @@ public final class LiveLogic {
      *  moonSkyAlpha. */
     public static int moonSkyTint(double sunAltDeg){
         double[] alts={18,2,-5,-12};
-        int[] cols={0xFFE6F2FC,0xFFFFDCB2,0xFFF9EAC6,
-            0xFFFFF7E0};
+        int[] cols={0xFFCFE9FF,0xFFFFC98A,0xFFFFE0A3,
+            0xFFFFEFC4}; // v4.0.65 tint jenuh cerah, tidak kusam abu
         if(Double.isNaN(sunAltDeg)
                 ||Double.isInfinite(sunAltDeg))
             return cols[3];
@@ -3769,106 +4558,6 @@ public final class LiveLogic {
         return mercusuar?44:36;
     }
 
-    /** v4.0.43 gunung Korea wipe+rebuild vektor: progres
-     *  musim kontinu 0..1 (0=dingin puncak ~20 Jan,
-     *  0,25=semi, 0,5=panas, 0,75=gugur, membungkus ke
-     *  dingin). Scrub seasonProgress mengalir smoothstep,
-     *  tidak snap di batas bulan/musim. */
-    public static double mountainSeasonProgress443(double doy){
-        if(Double.isNaN(doy)||Double.isInfinite(doy))return 0.0;
-        double p=((doy-20.0)%365.0+365.0)%365.0/365.0;
-        return p;
-    }
-    private static int lerpArgb443(int a,int b,double t){
-        double u=Math.max(0.0,Math.min(1.0,t));
-        u=u*u*(3.0-2.0*u); // smoothstep antar jangkar musim
-        int r=(int)Math.round(((a>>16)&0xFF)
-            +(((b>>16)&0xFF)-((a>>16)&0xFF))*u);
-        int g=(int)Math.round(((a>>8)&0xFF)
-            +(((b>>8)&0xFF)-((a>>8)&0xFF))*u);
-        int bl=(int)Math.round((a&0xFF)+((b&0xFF)-(a&0xFF))*u);
-        return 0xFF000000|(r<<16)|(g<<8)|bl;
-    }
-    /** Warna faset gunung 3 lapis x 4 musim, interpolasi
-     *  kontinu. layer 0=M0 belakang,1=M1 tengah,2=M2 depan;
-     *  kind 0=lit,1=mid,2=shadow/crevice,3=salju/es.
-     *  Semi sage-biru keabuan (bunga ceri menonjol), panas
-     *  zamrud pekat, gugur terakota-russet-slate ungu,
-     *  dingin dongker-indigo-slate. Tanpa outline: beda
-     *  nilai antar bidang yang membentuk faset. */
-    public static int mountainColor443(double progress,
-            int layer,int kind){
-        int li=Math.max(0,Math.min(2,layer));
-        int ki=Math.max(0,Math.min(3,kind));
-        // [musim dingin,semi,panas,gugur][lapis][kind]
-        int[][][] pal={
-          {{0xFF8AA3B4,0xFF6A8698,0xFF4E6678,0xFFF2F7FA},
-           {0xFF5E7C90,0xFF466274,0xFF324A5C,0xFFE4EEF5},
-           {0xFF425E70,0xFF2E4858,0xFF1E3444,0xFFD6E4EE}},
-          {{0xFF8FB8A4,0xFF6FA08E,0xFF4A7A72,0xFFDFEDE6},
-           {0xFF5E9A72,0xFF3E7A58,0xFF2A5A44,0xFFDCEBE0},
-           {0xFF3E7A52,0xFF265C3E,0xFF173D2A,0xFFD2E4D8}},
-          {{0xFF6FAE9C,0xFF4E8A7A,0xFF35685E,0xFFE8F2EE},
-           {0xFF2E8A5A,0xFF176B42,0xFF0E4A2E,0xFFE0EEE4},
-           {0xFF1B6038,0xFF0F4A2A,0xFF07301C,0xFFD8E8DC}},
-          {{0xFFA87A68,0xFF86645E,0xFF5E4A56,0xFFE6DCD2},
-           {0xFFB06A3E,0xFF8A4E30,0xFF5A3428,0xFFE2D2C2},
-           {0xFF7A4A2E,0xFF5A3624,0xFF3A241C,0xFFDAC8B8}}};
-        double p=Double.isNaN(progress)?0.0
-            :((progress%1.0)+1.0)%1.0;
-        double x=p*4.0;
-        int i=(int)Math.floor(x)%4;
-        double fr=x-Math.floor(x);
-        fr=fr*fr*(3.0-2.0*fr); // v4.0.52 lerp musim smoothstep
-        return lerpArgb443(pal[i][li][ki],
-            pal[(i+1)%4][li][ki],fr);
-    }
-    /** Bobot bidang salju/es gunung: penuh di dingin,
-     *  memudar smoothstep ke semi/gugur, nol di panas. */
-    public static float mountainSnow443(double progress){
-        double p=Double.isNaN(progress)?0.0
-            :((progress%1.0)+1.0)%1.0;
-        double d=Math.min(p,1.0-p); // jarak ke jangkar dingin
-        double u=Math.max(0.0,Math.min(1.0,(0.20-d)/0.20));
-        return (float)(u*u*(3.0-2.0*u));
-    }
-    /** Haze di puncak gunung dibatasi crestHazeCap 0,22
-     *  walau awan/hujan/salju/kabut penuh: siluet tidak
-     *  melebur rata. Kaki lembah boleh lebih tebal
-     *  (kabut terpisah), puncak tidak. */
-    public static float crestHaze443(float cloudF,
-            float precipF,float fogF){
-        float cf=Float.isNaN(cloudF)?0f
-            :Math.max(0f,Math.min(1f,cloudF));
-        float pf=Float.isNaN(precipF)?0f
-            :Math.max(0f,Math.min(1f,precipF));
-        float ff=Float.isNaN(fogF)?0f
-            :Math.max(0f,Math.min(1f,fogF));
-        float v=0.22f*Math.max(cf,Math.max(pf,ff));
-        return Math.min(0.22f,v);
-    }
-    public static int mountainSeasonBucket443(double progress){
-        double p=Double.isNaN(progress)?0.0
-            :((progress%1.0)+1.0)%1.0;
-        return ((int)Math.floor(p*96.0))%96;
-    }
-    /** Kunci cache gunung lengkap: scene, ukuran,
-     *  seasonBucket, timeBucket, eventBucket,
-     *  weatherBucket, densityBucket, resolutionScale.
-     *  Entry lama tanpa bucket ini tidak pernah cocok,
-     *  jadi sisa gunung lama tidak nyangkut hot-reload/
-     *  scrub/rapid scene-switch. */
-    public static long mountainCacheKey443(int sceneId,
-            int width,int height,int seasonBucket,
-            int timeBucket,int eventBucket,int weatherBucket,
-            int densityBucket,int resolutionScaleQ){
-        long k=0x443L;
-        int[] v={sceneId,width,height,seasonBucket,timeBucket,
-            eventBucket,weatherBucket,densityBucket,
-            resolutionScaleQ};
-        for(int x:v)k=k*1000003L^(x&0xFFFFFFFFL);
-        return k;
-    }
     /** Battery saver: kurangi sparkle meteor dulu, kurva
      *  Bezier/easing tetap utuh. saver 0..1. */
     public static int meteorSparkleCount443(int base,
@@ -4473,9 +5162,13 @@ public final class LiveLogic {
         if(code==45||code==48)return "Kabut";
         if(code>=51&&code<=57)return "Gerimis";
         if(code>=61&&code<=67)return "Hujan";
-        if(code>=71&&code<=77)return "Salju";
+        if(code==71||code==77)return "Hujan salju ringan";
+        if(code==73)return "Hujan salju sedang";
+        if(code==75)return "Hujan salju lebat";
+        if(code>=71&&code<=77)return "Hujan salju sedang";
         if(code>=80&&code<=82)return "Hujan deras";
-        if(code==85||code==86)return "Salju deras";
+        if(code==85)return "Hujan salju ringan-sedang";
+        if(code==86)return "Hujan salju sedang-lebat";
         if(code>=95)return "Badai";
         return "Berawan";
     }
@@ -4575,17 +5268,34 @@ public final class LiveLogic {
             long flightTryAtMs,long flightRetryAfterMs,
             long issTryAtMs,boolean screenOn,boolean deviceIdle,
             boolean online){
+        return refreshPlan423(nowMs,weatherAtMs,weatherTryAtMs,
+            weatherFailStreak,flightTryAtMs,flightRetryAfterMs,
+            issTryAtMs,screenOn,deviceIdle,online,false);
+    }
+    /** v4.2.3 hemat baterai: saat power-save eksplisit
+     *  TTL jaringan dilonggarkan (cuaca 10->30 mnt,
+     *  pesawat/ISS 5->15 mnt): radio bangun sepertiga
+     *  kali, data cache tetap digambar dan ekstrapolasi
+     *  pesawat/ISS jalan terus. Normal tidak berubah. */
+    public static int refreshPlan423(long nowMs,long weatherAtMs,
+            long weatherTryAtMs,int weatherFailStreak,
+            long flightTryAtMs,long flightRetryAfterMs,
+            long issTryAtMs,boolean screenOn,boolean deviceIdle,
+            boolean online,boolean powerSave){
         if(!online)return 0;
         long weatherAge=ageMinutes(weatherAtMs,nowMs);
         if(shouldSkipNetwork(screenOn,weatherAge,0))return 0;
         if(deviceIdle&&weatherAge<360)return 0;
         int plan=0;
-        boolean weatherDue=!ttlFresh(weatherAtMs,nowMs,10*60*1000L)
+        boolean weatherDue=!ttlFresh(weatherAtMs,nowMs,
+                (powerSave?30:10)*60*1000L)
             &&!ttlFresh(weatherTryAtMs,nowMs,
                 backoffMinutes(weatherFailStreak)*60*1000L);
         if(weatherDue)plan|=CH_WEATHER;
-        if(!ttlFresh(flightTryAtMs,nowMs,5*60*1000L))plan|=CH_FLIGHT;
-        if(!ttlFresh(issTryAtMs,nowMs,5*60*1000L))plan|=CH_ISS;
+        if(!ttlFresh(flightTryAtMs,nowMs,
+                (powerSave?15:5)*60*1000L))plan|=CH_FLIGHT;
+        if(!ttlFresh(issTryAtMs,nowMs,
+                (powerSave?15:5)*60*1000L))plan|=CH_ISS;
         // aux self-throttle per fetcher; ikut siklus kanal mana
         // pun yang jalan (membaca prefs saja bila belum due)
         if(plan!=0)plan|=CH_AUX;
@@ -5269,7 +5979,7 @@ public final class LiveLogic {
             // tidak menimpa menara/apartemen), naik lagi
             // penuh di foreground bawah (v>=0,90). Tidak
             // ada batas vertikal yang bisa terbentuk.
-            float down=smooth01_449((v-0.50f)/0.12f);
+            float down=horizonFeather477(v); // v4.0.77 feather horizon lebih lebar 0,50-0,66
             float up=smooth01_449((v-0.84f)/0.06f);
             return 1f-0.70f*down*(1f-up);
         }
@@ -5493,11 +6203,710 @@ public final class LiveLogic {
     }
     public static float voteFps454(float prevVote,
             boolean hardSaver,long hardForMs,long clearForMs){
-        // v4.0.55 vote TETAP 60: turun vote 60->30 saat
-        // saver membuat panel LTPO vivo berganti refresh
-        // = brightness melangkah (dim) walau gambar tetap
-        // 30 fps rata di dalamnya. Hemat dari pacing 30 +
-        // tier kualitas, bukan dari vote panel.
+        // v4.0.55 vote TETAP 60 (digantikan voteFps414 di
+        // jalur wallpaper; dipertahankan untuk tes lama).
         return 60f;
+    }
+    // ===== v4.1.4 flicker khusus battery saver =====
+    // Laporan Wahyu: flicker adanya di hemat baterai.
+    // Akar kandidat: presentasi 30 fps rata di saver
+    // tetapi vote panel tetap 60 FIXED_SOURCE, panel
+    // LTPO OriginOS berburu 60<->30 Hz = brightness
+    // melangkah; alpha saver simetris mengikuti ayunan
+    // thermal; dip alpha tengah crossfade bucket;
+    // EMA vsync melayang antar refresh standar; retry
+    // hardware canvas berkala; IPC power-save di loop.
+    /** Vote LTPO v4.1.4: turun 30 hanya saver keras
+     *  berkelanjutan >=5 dtk, naik 60 hanya bebas saver
+     *  >=15 dtk. Satu langkah saat transisi saver,
+     *  bukan osilasi mengikuti ayunan thermal/saver.
+     *  prevVote<=0 = belum vote (mulai 60, atau 30 bila
+     *  saver keras sudah terbukti lama). */
+    public static float voteFps414(float prevVote,
+            boolean hardSaver,long hardForMs,long clearForMs){
+        if(hardSaver)return hardForMs>=5000L?30f
+            :(prevVote>0?prevVote:60f);
+        return clearForMs>=15000L?60f
+            :(prevVote>0?prevVote:60f);
+    }
+    /** Alpha saver asimetris: naik tau 1,2 dtk (saver
+     *  cepat bekerja), turun tau 8 dtk + deadband 0,02
+     *  (thermal berayun di ambang SEVERE tidak membuat
+     *  alpha plate/rich fade masuk-keluar berulang). */
+    public static float saverSmooth414(float prev,float target,
+            long dtMs){
+        float t=Float.isNaN(target)?0f
+            :Math.max(0f,Math.min(1f,target));
+        if(prev<0||Float.isNaN(prev))return t;
+        if(Math.abs(t-prev)<0.02f)return prev;
+        double dt=Math.max(0,Math.min(2000,dtMs))/1000.0;
+        double tau=t>prev?1.2:8.0;
+        float k=(float)(1.0-Math.exp(-dt/tau));
+        return prev+(t-prev)*k;
+    }
+    /** Durasi crossfade bucket memanjang di saver
+     *  (1,4 dtk normal -> 3,0 dtk saver penuh): decode
+     *  lambat di CPU ter-throttle tidak membuat langkah
+     *  alpha per frame kasar. */
+    public static float plateCrossfade414(long ageMs,float saver){
+        if(ageMs<0)return 1f;
+        float sv=Float.isNaN(saver)?0f
+            :Math.max(0f,Math.min(1f,saver));
+        float dur=1400f+1600f*sv;
+        float u=Math.max(0f,Math.min(1f,ageMs/dur));
+        return u*u*(3f-2f*u);
+    }
+    /** Alpha plate BARU terkompensasi energi: lama
+     *  A(1-f) + baru di atasnya harus berjumlah cakupan
+     *  total A di semua f. Tanpa kompensasi total di
+     *  tengah crossfade < A = denyut dim, makin terasa
+     *  di saver. f=0 -> 0, f=1 -> alpha persis. */
+    public static int crossfadeNewAlpha414(int alpha,float f){
+        if(alpha<=0)return 0;
+        float ff=Float.isNaN(f)?1f:Math.max(0f,Math.min(1f,f));
+        if(ff>=1f)return Math.min(255,alpha);
+        if(ff<=0f)return 0;
+        double a=Math.min(255,alpha)/255.0;
+        double na=a*ff/(1.0-a*(1.0-ff));
+        return Math.max(0,Math.min(255,(int)Math.round(na*255.0)));
+    }
+    /** Snap EMA vsync ke periode refresh standar
+     *  terdekat (144/120/90/60/30 Hz) bila dalam 10%:
+     *  EMA melayang di antara standar membuat kuantisasi
+     *  pacing berubah-ubah (interval 33->44->33 ms). */
+    public static double snapVsync414(double emaNs){
+        if(!Double.isFinite(emaNs)||emaNs<=0)return emaNs;
+        double[] std={1e9/144.0,1e9/120.0,1e9/90.0,
+            1e9/60.0,1e9/30.0};
+        for(double v:std)
+            if(Math.abs(emaNs-v)<=v*0.10)return v;
+        return emaNs;
+    }
+    /** Backoff retry hardware canvas: 30->60->120->
+     *  240->480 dtk (cap). Retry tetap 30 dtk = langkah
+     *  warna/buffer berkala saat saver; reset hanya saat
+     *  hardware sukses (pemanggil). failures>=1. */
+    public static long hwRetryDelay414(int failures){
+        int n=Math.max(1,Math.min(5,failures));
+        return 30_000L<<(n-1);
+    }
+    // ===== v4.1.6 flicker saver masih muncul di vivo =====
+    // Uji HP v4.1.5 membuktikan hysteresis v4.1.4 belum
+    // cukup. Akar yang tersisa: (1) startLoop/surface baru
+    // mereset timer+vote sehingga saver yang sudah aktif
+    // divote 60 lagi lalu turun 30 sesudah 5 dtk tiap
+    // unlock/visibilitas; (2) durasi crossfade berubah
+    // mengikuti saver sehingga progresnya bisa mundur;
+    // (3) alpha sekunder curam (1->0 dalam saver
+    // 0,30..0,45) dan dt saver ter-cap 2 dtk membuat
+    // lompatan alpha besar sesudah gap frame.
+    /** Vote v4.1.6: power-save EKSPLISIT langsung 30
+     *  (panel OriginOS sudah diturunkan OS; vote 60 hanya
+     *  melawannya lalu melangkah turun). Saver keras
+     *  turunan (thermal/baterai) tetap hysteresis 5 dtk.
+     *  desiredVote adalah vote terakhir yang diinginkan
+     *  dan BERTAHAN antar-surface/loop: surface baru
+     *  (applied=0) menerima desired yang sama, bukan
+     *  mulai 60 lagi. Naik 60 hanya bebas saver 15 dtk. */
+    public static float voteFps416(float desiredVote,
+            boolean explicitPowerSave,boolean hardSaver,
+            long hardForMs,long clearForMs){
+        if(explicitPowerSave)return 30f;
+        if(hardSaver)return hardForMs>=5000L?30f
+            :(desiredVote>0?desiredVote:60f);
+        return clearForMs>=15000L?60f
+            :(desiredVote>0?desiredVote:60f);
+    }
+    /** Saver terhaluskan dengan slew-rate per frame yang
+     *  sama di hardware/software canvas: dt di-clamp
+     *  50 ms (gap layar mati/frame drop tidak mengejar
+     *  dalam satu frame) dan delta dibatasi naik
+     *  0,010/frame, turun 0,003/frame pada 33 ms. */
+    public static float saverSmooth416(float prev,float target,
+            long dtMs){
+        float t=Float.isNaN(target)?0f
+            :Math.max(0f,Math.min(1f,target));
+        if(prev<0||Float.isNaN(prev))return t;
+        long dt=Math.max(0L,Math.min(50L,dtMs));
+        if(dt==0)return prev;
+        float next=saverSmooth414(prev,t,dt);
+        float scale=dt/33.333f;
+        float maxDelta=(t>prev?0.010f:0.003f)*scale;
+        if(next>prev+maxDelta)next=prev+maxDelta;
+        if(next<prev-maxDelta)next=prev-maxDelta;
+        return next;
+    }
+    /** Alpha plate sekunder dengan slew sendiri: kurva
+     *  saverSecondaryAlpha447 terlalu curam untuk diikuti
+     *  mentah (delta alpha s.d. ~0,12/frame saat saver
+     *  naik). Alpha tampil bergerak maks 0,008/frame
+     *  turun dan 0,006/frame naik pada 33 ms, jadi fade
+     *  penuh ~4 dtk dan tidak berkedip ikut thermal. */
+    public static float saverSecondaryAlpha416(float prevAlpha,
+            float saver,long dtMs){
+        float target=saverSecondaryAlpha447(saver);
+        if(prevAlpha<0||Float.isNaN(prevAlpha))return target;
+        long dt=Math.max(0L,Math.min(50L,dtMs));
+        if(dt==0)return prevAlpha;
+        float scale=dt/33.333f;
+        float maxDelta=(target<prevAlpha?0.008f:0.006f)*scale;
+        if(target>prevAlpha+maxDelta)return prevAlpha+maxDelta;
+        if(target<prevAlpha-maxDelta)return prevAlpha-maxDelta;
+        return target;
+    }
+    /** Durasi crossfade dibekukan saat bucket berganti.
+     *  Dulu durasi dihitung ulang dari saver tiap frame:
+     *  saver naik di tengah crossfade membuat progres
+     *  mundur (plate lama terang lagi) = kedip. */
+    public static float crossfadeDuration416(float saver){
+        float sv=Float.isNaN(saver)?0f
+            :Math.max(0f,Math.min(1f,saver));
+        return 1400f+1600f*sv;
+    }
+    public static float crossfadeProgress416(long ageMs,
+            float durationMs){
+        if(ageMs<0)return 1f;
+        float dur=durationMs>0?durationMs:1400f;
+        float u=Math.max(0f,Math.min(1f,ageMs/dur));
+        return u*u*(3f-2f*u);
+    }
+    /** Delta alpha ekstrem untuk log diagnostik uji. */
+    public static float alphaDelta416(float prev,float current){
+        if(Float.isNaN(prev)||Float.isNaN(current))return 0f;
+        return Math.abs(current-prev);
+    }
+    // ===== v4.1.7 flicker saver masih muncul di vivo =====
+    // Uji HP v4.1.6 membuktikan vote 30 FIXED_SOURCE pun
+    // masih bernegosiasi dengan OriginOS: vote diterapkan
+    // ulang tiap surface/visibilitas baru (votedFps453
+    // direset di startLoop) dan panel melangkah brightness
+    // tiap negosiasi. Keputusan Wahyu: saat power-save
+    // aktif HENTIKAN seluruh vote refresh-rate, OS memegang
+    // 30 FPS penuh tanpa negosiasi ulang.
+    /** Vote v4.1.7: power-save EKSPLISIT = 0 (tanpa vote;
+     *  setFrameRate(0) membersihkan vote lama SEKALI bila
+     *  ada, surface baru tidak dipanggil sama sekali).
+     *  Saver keras turunan (thermal/baterai, OS tidak
+     *  memegang refresh) tetap hysteresis 5 dtk ke 30.
+     *  desiredVote 0 = sedang tanpa vote: tetap 0 sampai
+     *  bebas saver 15 dtk, baru vote 60 sekali. Naik dari
+     *  30 ke 60 juga hanya bebas saver 15 dtk. */
+    public static float voteFps417(float desiredVote,
+            boolean explicitPowerSave,boolean hardSaver,
+            long hardForMs,long clearForMs){
+        if(explicitPowerSave)return 0f;
+        if(hardSaver)return hardForMs>=5000L?30f
+            :(desiredVote>0?desiredVote:0f);
+        return clearForMs>=15000L?60f
+            :(desiredVote>0?desiredVote:0f);
+    }
+    /** Lantai pacing v4.1.7: power-save ATAU latch software
+     *  canvas = presentasi maks 30 fps rata. SW fallback
+     *  menggambar full-screen di CPU; mempresentasikan 60
+     *  menumpuk antrean buffer dan interval jadi tidak rata
+     *  (burst 16 ms lalu jeda) = judder/kedip. */
+    public static long paceFloor417(long targetNs,
+            boolean powerSave,boolean swFallback){
+        if(powerSave||swFallback)
+            return Math.max(targetNs,33_333_333L);
+        return targetNs;
+    }
+    /** Deadline frame v4.1.7 anti antrean: bila frame
+     *  terlambat lebih dari satu interval penuh (draw SW
+     *  lambat di saver), deadline di-snap ke frame+target
+     *  (frame terlewat DIBUANG, bukan dikejar). Dulu
+     *  advanceFrameDeadline menaruh deadline tepat sesudah
+     *  frame sehingga vsync berikutnya langsung due lagi:
+     *  pola interval 16/33/16 ms = presentasi tidak rata. */
+    public static long advanceFrameDeadline417(
+            long deadlineNs,long frameNs,long targetNs,
+            long vsyncNs){
+        if(targetNs<=0)return frameNs;
+        if(frameNs-deadlineNs>targetNs)
+            return frameNs+targetNs;
+        return advanceFrameDeadline(deadlineNs,frameNs,
+            targetNs,vsyncNs);
+    }
+    /** Retry hardware canvas v4.1.7: DILARANG saat
+     *  power-save. Transisi SW->HW di tengah saver adalah
+     *  langkah luminance pipeline warna; retry ditunda
+     *  sampai saver mati, mode canvas beku selama saver. */
+    public static boolean hwRetryAllowed417(
+            boolean powerSave,long nowMs,long retryAtMs){
+        return !powerSave&&retryAtMs>0&&nowMs>=retryAtMs;
+    }
+    // ===== v4.1.8 micro-stutter saver saat scroll drawer =====
+    // Uji HP v4.1.7: flicker berkurang, diam aman, tetapi
+    // gerak kurang mulus dan flicker khusus vivo battery
+    // saver saat scroll app drawer memilih ikon. Wallpaper
+    // masih visible parsial di belakang drawer dan berebut
+    // GPU/CPU dengan animasi scroll launcher; beban berkala
+    // (refresh cuaca, reload prefs/fx, decode bucket) yang
+    // jatuh di tengah scroll membuat frameMs melonjak.
+    /** Saver terhaluskan v4.1.8: langkah proporsional sisa
+     *  jarak (ease-out, bukan ramp linear slew 416 yang
+     *  terasa berundak) dengan cap lebih kecil naik
+     *  0,006/turun 0,002 per 33 ms, dt clamp 50 ms,
+     *  snap halus bila sisa <0,004. */
+    public static float saverSmooth418(float prev,float target,
+            long dtMs){
+        float t=Float.isNaN(target)?0f
+            :Math.max(0f,Math.min(1f,target));
+        if(prev<0||Float.isNaN(prev))return t;
+        long dt=Math.max(0L,Math.min(50L,dtMs));
+        if(dt==0)return prev;
+        float diff=t-prev;
+        if(Math.abs(diff)<0.004f)return t;
+        float scale=dt/33.333f;
+        float cap=(diff>0?0.006f:0.002f)*scale;
+        float step=diff*(diff>0?0.10f:0.035f)*scale;
+        if(step>cap)step=cap;
+        if(step<-cap)step=-cap;
+        return prev+step;
+    }
+    /** Alpha sekunder v4.1.8: ease-out proporsional, cap
+     *  turun 0,005/naik 0,004 per 33 ms (416: 0,008/0,006
+     *  linear). Fade penuh ~5-6 dtk tanpa undakan alpha. */
+    public static float saverSecondaryAlpha418(float prevAlpha,
+            float saver,long dtMs){
+        float target=saverSecondaryAlpha447(saver);
+        if(prevAlpha<0||Float.isNaN(prevAlpha))return target;
+        long dt=Math.max(0L,Math.min(50L,dtMs));
+        if(dt==0)return prevAlpha;
+        float diff=target-prevAlpha;
+        if(Math.abs(diff)<0.003f)return target;
+        float scale=dt/33.333f;
+        float cap=(diff<0?0.005f:0.004f)*scale;
+        float step=diff*0.09f*scale;
+        if(step>cap)step=cap;
+        if(step<-cap)step=-cap;
+        return prevAlpha+step;
+    }
+    /** Scroll aktif: offset wallpaper berubah <300 ms lalu.
+     *  Selama jendela ini beban non-esensial ditunda dan
+     *  pacing dilonggarkan supaya animasi drawer mulus. */
+    public static boolean scrollActive418(
+            long lastOffsetChangeMs,long nowMs){
+        return lastOffsetChangeMs>0&&nowMs>=lastOffsetChangeMs
+            &&nowMs-lastOffsetChangeMs<300L;
+    }
+    /** Lantai pacing v4.1.8: saver/SW tetap maks 30 fps;
+     *  scroll aktif + (saver atau SW) + draw berat
+     *  (EMA >22 ms) turun sementara ke 20 fps rata
+     *  daripada 30 fps tidak rata berebut dengan drawer.
+     *  Voting refresh-rate tetap mati saat power-save. */
+    public static long paceFloor418(long targetNs,
+            boolean powerSave,boolean swFallback,
+            boolean scrollActive,double drawEmaMs){
+        long floor=paceFloor417(targetNs,powerSave,swFallback);
+        if(scrollActive&&(powerSave||swFallback)
+                &&drawEmaMs>22.0)
+            floor=Math.max(floor,50_000_000L);
+        return floor;
+    }
+    /** Jank: interval presentasi >1,5x pacing + 8 ms. */
+    public static boolean jank418(long frameDeltaMs,long paceNs){
+        if(frameDeltaMs<0||paceNs<=0)return false;
+        return frameDeltaMs>paceNs/1_000_000L*3L/2L+8L;
+    }
+
+    // ===== v4.1.9 judder scroll drawer saver tersisa =====
+    // Uji HP v4.1.8: masih sedikit judder scroll app
+    // drawer saat battery saver (bukan flicker: diam aman,
+    // terang-gelap tidak kedip). Tiga akar tersisa:
+    // (1) onOffsetsChanged hanya memantau offset X; scroll
+    // drawer vertikal / geser halaman bisa mengubah Y atau
+    // offset piksel tanpa X, jendela scroll tidak pernah
+    // aktif dan isolasi beban v4.1.8 tidak bekerja;
+    // (2) paceFloor418 50 ms bukan pembagi vsync panel
+    // saver 30 Hz: terkuantisasi jadi 66,6 ms (15 fps)
+    // atau pola 33/66 ms = judder presentasi;
+    // (3) grain Sailfish = 3 pass full-screen (wash +
+    // vignette + bitmap) tetap digambar di belakang
+    // drawer berebut GPU dengan animasi ikon.
+    /** Offset berubah di sumbu mana pun (x/y/piksel). */
+    public static boolean offsetChanged419(float prevX,
+            float prevY,int prevXp,int prevYp,
+            float x,float y,int xp,int yp){
+        return x!=prevX||y!=prevY||xp!=prevXp||yp!=prevYp;
+    }
+    /** Scroll aktif v4.1.9: jendela 450 ms (fling drawer
+     *  punya jeda antar callback offset >300 ms; jendela
+     *  lama putus di tengah fling dan beban berkala +
+     *  pacing meloncat masuk lagi = judder). */
+    public static boolean scrollActive419(
+            long lastOffsetChangeMs,long nowMs){
+        return lastOffsetChangeMs>0&&nowMs>=lastOffsetChangeMs
+            &&nowMs-lastOffsetChangeMs<450L;
+    }
+    /** Lantai pacing v4.1.9: scroll + (saver/SW) + draw
+     *  EMA >14 ms (ambang 418 22 ms terlalu tinggi: draw
+     *  15-21 ms + komposisi drawer tetap melewatkan
+     *  deadline 33 ms) turun ke kelipatan vsync PERSIS
+     *  >=50 ms: panel saver 30 Hz = 2x33,3=66,6 ms rata,
+     *  panel 60 Hz = 3x16,6=50 ms rata, 90 Hz = 5x11,1.
+     *  Interval selalu pembagi refresh = tanpa pola
+     *  33/66 bergantian. Voting tetap mati power-save. */
+    public static long paceFloor419(long targetNs,
+            boolean powerSave,boolean swFallback,
+            boolean scrollActive,double drawEmaMs,
+            long vsyncNs){
+        long floor=paceFloor417(targetNs,powerSave,swFallback);
+        if(scrollActive&&(powerSave||swFallback)
+                &&drawEmaMs>14.0){
+            if(vsyncNs<=0)
+                return Math.max(floor,50_000_000L);
+            long steps=Math.max(2L,(50_000_000L
+                -vsyncNs/20L+vsyncNs-1L)/vsyncNs);
+            floor=Math.max(floor,steps*vsyncNs);
+        }
+        return floor;
+    }
+    /** Mode ringan scroll v4.1.9: selama scroll drawer +
+     *  saver berarti, pass grain full-screen dilewati
+     *  (di belakang drawer tidak terlihat; kembali utuh
+     *  begitu scroll berhenti, tanpa pop alpha karena
+     *  grain sangat tipis). Fitur inti tidak dihapus. */
+    public static boolean scrollLight419(
+            boolean scrollActive,float saver){
+        return scrollActive&&saver>0.20f;
+    }
+
+    // ===== v4.2.0 mendung dibedakan dari data asli =====
+    // Permintaan Wahyu: bisa bedakan (1) mendung tanpa
+    // hujan, (2) mendung banget, (3) mendung ada matahari,
+    // plus (4) mendung hitam banget kayak langit mau
+    // ambruk + badai angin aset berterbangan. Bobot
+    // kontinu 0..1 dari kode WMO + cloud_cover total/
+    // rendah ter-smoothing + UV (bukti matahari menembus)
+    // + elevasi matahari + angin/gust asli: transisi
+    // antar-keadaan halus, tidak berkedip di ambang.
+    // Presipitasi/kabut biasa tetap jalur visual lama;
+    // hanya badai/hujan deras berangin yang masuk hitam.
+    public static float[] mendung420(int code,float cloudPct,
+            float lowPct,float uv,double sunAltDeg,
+            float windKmh,float gustKmh){
+        float[] m=new float[4];
+        float cloud=Float.isFinite(cloudPct)
+            ?Math.max(0f,Math.min(100f,cloudPct))
+            :(code==3?90f:code==2?55f:code==1?30f:5f);
+        float low=Float.isFinite(lowPct)
+            ?Math.max(0f,Math.min(100f,lowPct)):cloud*0.7f;
+        float windF=ramp01(Math.max(
+            Float.isFinite(windKmh)?windKmh:0f,
+            (Float.isFinite(gustKmh)?gustKmh:0f)*0.8f),30f,55f); // v4.2.4 badai lebih sering
+        float hitam;
+        if(code>=95)hitam=0.68f+0.32f*windF;
+        else if(code==65||code==67||code==82)
+            hitam=(0.45f+0.55f*windF)*ramp01(cloud,80f,94f);
+        else hitam=ramp01(cloud,88f,96f)
+            *ramp01(low,65f,85f)*windF;
+        m[3]=clamp01f(hitam);
+        if(code>=51||code==45||code==48)return m;
+        float day=ramp01((float)sunAltDeg,-1f,8f);
+        float banget=ramp01(cloud,84f,96f)
+            *(0.55f+0.45f*ramp01(low,55f,85f));
+        if(code==3)banget=Math.max(banget,
+            ramp01(cloud,88f,97f));
+        float celah=1f-ramp01(low,60f,85f);
+        float uvF=uv<0f||!Float.isFinite(uv)?0.5f
+            :ramp01(uv,0.8f,2.5f);
+        float codeSun=code==2?1f:code==1?0.8f
+            :code==3?0.45f:0f;
+        float matahari=day*codeSun*ramp01(cloud,32f,52f)
+            *(1f-ramp01(cloud,78f,90f))
+            *Math.max(celah,uvF*0.8f)*(0.45f+0.55f*uvF);
+        float biasa=ramp01(cloud,58f,76f)
+            *(1f-banget)*(1f-matahari*0.85f);
+        if(code==3)biasa=Math.max(biasa,
+            ramp01(cloud,55f,75f)*(1f-banget));
+        m[0]=clamp01f(biasa*(1f-m[3]));
+        m[1]=clamp01f(banget*(1f-m[3]));
+        m[2]=clamp01f(matahari*(1f-m[3]));
+        return m;
+    }
+    /** Label HUD keadaan mendung dominan, null bila bukan
+     *  salah satu keadaan mendung v4.2.0. */
+    public static String mendungLabel420(float[] m){
+        if(m==null||m.length<4)return null;
+        if(m[3]>=0.50f)return "Mendung hitam badai";
+        int best=0;
+        for(int i=1;i<3;i++)if(m[i]>m[best])best=i;
+        if(m[best]<0.45f)return null;
+        return best==0?"Mendung tanpa hujan"
+            :best==1?"Mendung banget":"Mendung ada matahari";
+    }
+
+    // v4.2.4 adegan badai berterbangan lebih sering:
+    // dulu hanya mendung hitam pekat (jarang keluar).
+    // Sekarang angin/gust kencang asli saja sudah
+    // memunculkan daun/payung/kain berterbangan bertahap
+    // (23 km/jam mulai, 44 penuh), kode badai/hujan
+    // deras memperkuat; angin biasa tetap bersih.
+    public static float badaiScene424(float windKmh,
+            float gustKmh,float blackF,int code){
+        float wind=Float.isFinite(windKmh)
+            ?Math.max(0f,windKmh):0f;
+        float gust=Float.isFinite(gustKmh)
+            ?Math.max(wind,gustKmh):wind;
+        float eff=Math.max(wind,gust*0.82f);
+        float windF=ramp01(eff,23f,44f);
+        float codeF=code>=95?0.85f
+            :(code==65||code==67||code==82)?0.60f
+            :(code>=51&&code<=67)?0.30f:0f;
+        return clamp01f(Math.max(clamp01f(blackF),
+            Math.max(windF,codeF*(0.35f+0.65f*windF))));
+    }
+    // v4.2.4 balon Cappadocia lebih bagus: kemiringan
+    // envelope mengikuti angin asli (derajat, halus,
+    // maks ~7 derajat) + pendaran burner sore.
+    public static float balloonTilt424(float windEast,
+            float windFactor){
+        float e=Float.isFinite(windEast)
+            ?Math.max(-1f,Math.min(1f,windEast)):0f;
+        return e*(2f+5f*clamp01f(windFactor));
+    }
+    // v4.2.5 adegan lucu badai (pilihan Wahyu semua):
+    // magpie kejar daun badai lalu balik cabang, payung
+    // nyangkut di Namsan, lampion mendarat di balkon.
+    // Pose deterministik dari waktu + arah angin asli,
+    // easing smooth01 di semua segmen (tanpa jedag),
+    // gerbang kekuatan badai bertahap. out dipakai ulang
+    // renderer (tanpa alokasi per frame).
+    public static float funnyGate425(float strength){
+        return ramp01(Float.isFinite(strength)
+            ?strength:0f,0.28f,0.60f);
+    }
+    private static double seg425(double t,double a,double b){
+        return smooth01((t-a)/(b-a));
+    }
+    /** Magpie kejar daun: siklus 18 dtk. out={x,y,rotDeg,
+     *  terbang0/1,daunX,daunY,daunRot}. Hinggap di cabang
+     *  (0,252/0,086), mengejar daun searah angin, berputar
+     *  sekali mengelilingi daun, balik hinggap persis. */
+    public static void magpieChase425(double tSec,float dir,
+            float[] out){
+        double t=((tSec%18.0)+18.0)%18.0;
+        double d=dir<0?-1:1;
+        double px=0.252,py=0.086;
+        double tx=px+d*0.30,ty=0.30; // titik kejar daun
+        double x=px,y=py,rot=0,fly=0;
+        if(t<2.0){ // hinggap, daun lewat di depan
+            x=px;y=py+0.002*Math.sin(t*3.1);
+        }else if(t<5.5){ // lepas landas mengejar
+            double u=seg425(t,2.0,5.5); fly=1;
+            x=px+(tx-px)*u;
+            y=py+(ty-py)*u-0.05*Math.sin(Math.PI*u);
+            rot=d*14*Math.sin(Math.PI*u);
+        }else if(t<8.5){ // putaran lucu mengelilingi daun
+            double u=(t-5.5)/3.0; fly=1;
+            double a=u*Math.PI*2.0*d;
+            x=tx+Math.sin(a)*0.055;
+            y=ty-Math.cos(a)*0.045+0.045;
+            rot=d*26*Math.sin(a);
+        }else if(t<12.0){ // balik ke cabang
+            double u=seg425(t,8.5,12.0); fly=1;
+            x=tx+(px-tx)*u;
+            y=ty+(py-ty)*u-0.04*Math.sin(Math.PI*u);
+            rot=-d*12*Math.sin(Math.PI*u);
+        }else{ // hinggap lagi kayak tidak terjadi apa-apa
+            x=px;y=py+0.002*Math.sin(t*3.1);
+        }
+        // daun selalu sedikit di depan paruh saat mengejar,
+        // melayang searah angin saat magpie hinggap
+        double lx,ly;
+        if(fly>0){lx=x+d*0.045;ly=y-0.012
+            +0.008*Math.sin(t*7.0);}
+        else{double u=((t<2.0?t:t-12.0)/6.0);
+            lx=px-d*0.10+d*0.55*u;
+            ly=0.16+0.10*Math.sin(u*Math.PI)
+                +0.01*Math.sin(t*5.0);}
+        out[0]=(float)x;out[1]=(float)y;
+        out[2]=(float)rot;out[3]=(float)fly;
+        out[4]=(float)lx;out[5]=(float)ly;
+        out[6]=(float)((t*260.0)%360.0)* (float)d;
+    }
+    /** Payung nyangkut Namsan: siklus 22 dtk offset.
+     *  out={x,y,rotDeg,alpha,nyangkut0/1}. Terbang masuk
+     *  searah angin, nyangkut di sisi pod menara
+     *  (0,798/0,318) bergetar kena gust, lalu lepas
+     *  terbawa angin keluar. */
+    public static void umbrellaNamsan425(double tSec,
+            float dir,float gust01,float[] out){
+        double t=(((tSec+7.0)%22.0)+22.0)%22.0;
+        double d=dir<0?-1:1;
+        double sx=0.798,sy=0.318;
+        double x,y,rot,alpha=1,stuck=0;
+        if(t<5.0){ // terbang masuk menuju menara
+            double u=seg425(t,0.0,5.0);
+            double x0=sx-d*0.85;
+            x=x0+(sx-x0)*u;
+            y=0.20+(sy-0.20)*u
+                +0.035*Math.sin(u*Math.PI*3.0)*(1-u);
+            rot=d*(120.0*u)+18*Math.sin(t*6.0);
+            alpha=Math.min(1.0,t/0.8);
+        }else if(t<13.0){ // nyangkut: getar halus gust
+            stuck=1;
+            double g=clamp01f(gust01);
+            x=sx+0.004*Math.sin(t*9.0)*(0.4+g);
+            y=sy+0.003*Math.sin(t*11.0+1.3)*(0.4+g);
+            rot=d*38+(6+14*g)*Math.sin(t*8.0);
+        }else if(t<17.0){ // lepas, terbawa angin
+            double u=seg425(t,13.0,17.0);
+            x=sx+d*0.55*u;
+            y=sy-0.16*u+0.03*Math.sin(u*Math.PI*2.0);
+            rot=d*38+d*300.0*u;
+            alpha=1.0-Math.max(0.0,(u-0.75)/0.25);
+        }else{x=sx-d*0.85;y=0.20;rot=0;alpha=0;}
+        out[0]=(float)x;out[1]=(float)y;
+        out[2]=(float)rot;out[3]=(float)alpha;
+        out[4]=(float)stuck;
+    }
+    /** Lampion mendarat balkon: siklus 24 dtk offset.
+     *  out={x,y,rotDeg,alpha,mendarat0/1}. Melayang masuk,
+     *  turun mendarat di balkon apartemen (0,315/0,668),
+     *  menyala bergoyang kecil, lalu terangkat gust lagi. */
+    public static void lanternBalcony425(double tSec,
+            float dir,float[] out){
+        double t=(((tSec+13.0)%24.0)+24.0)%24.0;
+        double d=dir<0?-1:1;
+        double bx=0.315,by=0.668;
+        double x,y,rot,alpha=1,landed=0;
+        if(t<6.0){ // melayang masuk + turun ke balkon
+            double u=seg425(t,0.0,6.0);
+            double x0=bx-d*0.70;
+            x=x0+(bx-x0)*u;
+            y=0.42+(by-0.42)*u*u
+                +0.025*Math.sin(t*2.6)*(1-u);
+            rot=16*Math.sin(t*3.4)*(1-u*0.7);
+            alpha=Math.min(1.0,t/0.8);
+        }else if(t<15.0){ // mendarat di balkon
+            landed=1;
+            x=bx+0.002*Math.sin(t*2.2);
+            y=by+0.0015*Math.sin(t*3.0+0.7);
+            rot=5*Math.sin(t*2.2);
+        }else if(t<19.5){ // terangkat gust, pergi
+            double u=seg425(t,15.0,19.5);
+            x=bx+d*0.75*u;
+            y=by-0.34*u+0.02*Math.sin(u*Math.PI*2.5);
+            rot=5*Math.sin(t*2.2)+d*70.0*u;
+            alpha=1.0-Math.max(0.0,(u-0.75)/0.25);
+        }else{x=bx-d*0.70;y=0.42;rot=0;alpha=0;}
+        out[0]=(float)x;out[1]=(float)y;
+        out[2]=(float)rot;out[3]=(float)alpha;
+        out[4]=(float)landed;
+    }
+
+
+    // ===== v4.2.1 mendung + salju saja =====
+    // Scene waktu umum TIDAK diubah. Bobot ini hanya
+    // dipakai renderer saat kode salju aktif, supaya
+    // kombinasi mendung-salju pagi/siang/sore/malam/
+    // tengah malam/subuh terbaca beda cahayanya.
+    /** Bobot {ringan,sedang,lebat,intensitas} salju dari
+     *  kode WMO + dek awan rendah + angin/gust + suhu
+     *  asli. 71/77 ringan, 73 sedang, 75 lebat,
+     *  85 ringan-sedang, 86 sedang-lebat; awan rendah
+     *  tebal + gust menggeser sedikit ke lebih lebat,
+     *  suhu hangat menggeser ke lebih ringan. */
+    public static float[] salju421(int code,float cloudPct,
+            float lowPct,float windKmh,float gustKmh,
+            double tempC){
+        float[] m=new float[4];
+        boolean snow=(code>=71&&code<=77)
+            ||code==85||code==86;
+        if(!snow)return m;
+        if(code==71){m[0]=1f;}
+        else if(code==77){m[0]=0.85f;m[1]=0.15f;}
+        else if(code==85){m[0]=0.45f;m[1]=0.55f;}
+        else if(code==73){m[1]=1f;}
+        else if(code==86){m[1]=0.35f;m[2]=0.65f;}
+        else if(code==75){m[2]=1f;}
+        else{m[1]=1f;}
+        float cloud=Float.isFinite(cloudPct)
+            ?Math.max(0f,Math.min(100f,cloudPct)):88f;
+        float low=Float.isFinite(lowPct)
+            ?Math.max(0f,Math.min(100f,lowPct)):cloud*0.75f;
+        float windF=ramp01(Math.max(
+            Float.isFinite(windKmh)?windKmh:0f,
+            (Float.isFinite(gustKmh)?gustKmh:0f)*0.8f),22f,55f);
+        float thick=ramp01(cloud,82f,97f)
+            *ramp01(low,58f,88f);
+        float shift=Math.min(0.20f,
+            0.13f*thick+0.09f*windF);
+        float warm=Double.isFinite(tempC)
+            ?ramp01((float)tempC,0.5f,3.5f):0f;
+        shift-=0.14f*warm;
+        if(shift>0f){
+            float a=Math.min(m[0],shift);
+            m[0]-=a;m[1]+=a;
+            float b=Math.min(m[1],shift*0.65f);
+            m[1]-=b;m[2]+=b;
+        }else if(shift<0f){
+            float a=Math.min(m[2],-shift);
+            m[2]-=a;m[1]+=a;
+            float b=Math.min(m[1],-shift*0.65f);
+            m[1]-=b;m[0]+=b;
+        }
+        float sum=m[0]+m[1]+m[2];
+        if(sum>0f){m[0]/=sum;m[1]/=sum;m[2]/=sum;}
+        m[3]=clamp01f(0.34f*m[0]+0.66f*m[1]+m[2]);
+        return m;
+    }
+    public static String saljuLabel421(float[] m){
+        if(m==null||m.length<3)return null;
+        int best=0;
+        for(int i=1;i<3;i++)if(m[i]>m[best])best=i;
+        if(m[best]<=0f)return null;
+        return best==0?"Hujan salju ringan"
+            :best==1?"Hujan salju sedang"
+            :"Hujan salju lebat";
+    }
+    private static float circGauss421(double hour,
+            double center,double sigma){
+        double d=Math.abs(((hour-center+36.0)%24.0)-12.0);
+        double z=d/Math.max(0.25,sigma);
+        return (float)Math.exp(-0.5*z*z);
+    }
+    /** Bobot scene KHUSUS mendung-salju:
+     *  {subuh,pagi,siang,sore,malam,tengah malam},
+     *  kontinu mengikuti jam + terbit/terbenam asli.
+     *  Tidak dipakai scene waktu umum/cerah/hujan. */
+    public static float[] sceneMendungSalju421(double hour,
+            double sunrise,double sunset){
+        double sr=Double.isFinite(sunrise)?sunrise:7.0;
+        double ss=Double.isFinite(sunset)?sunset:17.5;
+        if(ss<=sr)ss=sr+10.0;
+        double noon=(sr+ss)/2.0;
+        float[] m=new float[6];
+        m[0]=circGauss421(hour,sr-0.35,0.78);
+        m[1]=circGauss421(hour,sr+1.55,1.18);
+        m[2]=circGauss421(hour,noon,
+            Math.max(1.55,(ss-sr)/5.0));
+        m[3]=circGauss421(hour,ss-1.15,1.08);
+        m[4]=circGauss421(hour,ss+2.25,1.55);
+        m[5]=circGauss421(hour,0.0,1.28);
+        float sum=0f;
+        for(float v:m)sum+=v;
+        if(sum>0f)for(int i=0;i<m.length;i++)m[i]/=sum;
+        return m;
+    }
+    public static String sceneMendungSaljuLabel421(
+            float[] m){
+        if(m==null||m.length<6)return null;
+        String[] names={"subuh","pagi","siang","sore",
+            "malam","tengah malam"};
+        int best=0;
+        for(int i=1;i<6;i++)if(m[i]>m[best])best=i;
+        return names[best];
+    }
+    /** Label HUD kombinasi, mis. "Mendung salju sedang
+     *  · sore"; null bila bukan salju. */
+    public static String mendungSaljuLabel421(
+            float[] salju,float[] scene){
+        String s=saljuLabel421(salju);
+        String t=sceneMendungSaljuLabel421(scene);
+        if(s==null||t==null)return null;
+        return "Mendung "+s.substring(6)+" · "+t;
     }
 }

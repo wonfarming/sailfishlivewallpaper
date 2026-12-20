@@ -116,14 +116,15 @@ public final class LiveEngine {
             // dihitung ulang di Weather sesudah lokasi segar.
             long now=System.currentTimeMillis();
             SharedPreferences pr=prefs(app);
-            int plan=LiveLogic.refreshPlan429(now,
+            int plan=LiveLogic.refreshPlan423(now,
                 pr.getLong("at",0),pr.getLong("weatherTryAt",0),
                 pr.getInt("weatherFailStreak",0),
                 pr.getLong("flightTryAt",0),
                 pr.getLong("flightRetryAfter",0),
                 pr.getLong("issTryAt",0),
-                isScreenOn(app),isDeviceIdle(app),hasInternet(app));
-            if(plan==0){ finish(gen,done); return; }
+                isScreenOn(app),isDeviceIdle(app),hasInternet(app),
+                isPowerSave(app)); // v4.2.3 TTL saver longgar
+            if(plan==0){ finish(gen,done,false); return; }
             Weather.doRefresh(app,gen,()->{
                 try{
                     // generasi lama yang selesai belakangan
@@ -134,13 +135,14 @@ public final class LiveEngine {
                         else{ restoreLastGood(app); sanitize(app); }
                     }
                 }catch(Throwable ignored){}
-                finish(gen,done);
+                finish(gen,done,true);
             });
         }catch(Throwable t){
-            finish(gen,done);
+            finish(gen,done,false);
         }
     }
-    private static void finish(int gen,Runnable done){
+    private static void finish(int gen,Runnable done,
+            boolean planRan){
         List<Runnable> w;
         synchronized(LiveEngine.class){
             if(gen!=refreshGeneration){
@@ -159,8 +161,14 @@ public final class LiveEngine {
         // v4.0.7 widget mengikuti data cuaca terbaru;
         // v4.0.22 force: update sesudah refresh tidak boleh
         // kena throttle update sebelum refresh.
-        try{ SailfishWidgetProvider.updateAll(appCtx407,true); }
-        catch(Throwable ignored){}
+        // v4.3.0 hanya bila rencana kanal benar-benar jalan:
+        // cek berkala dengan cache segar (plan 0) dulu tetap
+        // memukul IPC widget 10 varian tiap 60 dtk walau
+        // tidak ada data berubah (boros baterai terpasang).
+        if(LiveLogic.widgetUpdateAfterRefresh430(planRan))
+            try{ SailfishWidgetProvider.updateAll(
+                appCtx407,true); }
+            catch(Throwable ignored){}
         // satu waiter yang melempar tidak boleh membatalkan sisanya
         if(done!=null)try{done.run();}catch(Throwable ignored){}
         for(Runnable r:w)try{r.run();}catch(Throwable ignored){}
@@ -176,6 +184,13 @@ public final class LiveEngine {
             return cap!=null&&cap.hasCapability(
                 NetworkCapabilities.NET_CAPABILITY_INTERNET);
         }catch(Throwable t){ return true; }
+    }
+    /** v4.2.3 power-save eksplisit untuk TTL refresh. */
+    static boolean isPowerSave(Context ctx){
+        try{
+            PowerManager pm=(PowerManager)ctx.getSystemService(Context.POWER_SERVICE);
+            return pm!=null&&pm.isPowerSaveMode();
+        }catch(Throwable t){ return false; }
     }
     static boolean isScreenOn(Context ctx){
         try{

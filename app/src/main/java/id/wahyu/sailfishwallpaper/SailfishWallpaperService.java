@@ -1,8 +1,10 @@
 package id.wahyu.sailfishwallpaper;
 import android.content.*;
 import android.graphics.Canvas;
+import android.graphics.PixelFormat;
 import android.os.*;
 import android.service.wallpaper.WallpaperService;
+import android.util.Log;
 import android.view.*;
 import android.view.Choreographer;
 import java.util.*;
@@ -111,6 +113,7 @@ public final class SailfishWallpaperService extends WallpaperService {
         private volatile boolean hwCanvasOk=true;
         private volatile int hwNullStreak=0;
         private volatile long hwRetryAtMs=0;
+        private volatile int hwFailCount414=0; // v4.1.4 backoff
         private int drawFailStreak=0; // thread render saja
         // v3.7.5 latar joss: visibilitas dan surface dipisah. Dulu
         // onSurfaceDestroyed ikut mengosongkan visible, jadi surface
@@ -126,8 +129,99 @@ public final class SailfishWallpaperService extends WallpaperService {
         // vote frame-rate (anti LTPO hunting/dim)
         private volatile long lastFrameCbNs453=0;
         private volatile int surfaceGen453=0;
-        private volatile float votedFps453=0f;
+        // v4.1.7 -1 = surface ini belum pernah divote
+        // (keadaan bawaan tanpa vote); 0 = vote sudah
+        // dibersihkan eksplisit; >0 = vote terpasang
+        private volatile float votedFps453=-1f;
+        // v4.1.6 vote yang diinginkan bertahan antar-
+        // surface/loop/unlock (applied votedFps453 boleh
+        // 0 di surface baru, desired tidak ikut reset)
+        private volatile float desiredVote416=0f;
         private long voteHardSinceMs454=0, voteClearSinceMs454=0;
+        // log diagnostik ringan build uji (.test saja):
+        // transisi saverState/targetFps/canvasMode +
+        // deltaAlpha ekstrem, throttle 1 dtk
+        private String diagSaverState416="";
+        private long diagTargetNs416=0;
+        private String diagCanvasMode416="";
+        private long diagLastLogMs416=0;
+        // v4.1.7 log diperluas: delta antar-frame, powerSave,
+        // surfaceGeneration, alasan fallback SW, vote
+        // terpasang; transisi apa pun memaksa log seketika
+        private long diagLastDrawNs417=0;
+        private boolean diagPowerSave417=false;
+        private int diagSurfaceGen417=-1;
+        private float diagVoted417=-99f;
+        private volatile String fallbackReason417="none";
+        private volatile long lastPaceNs417=33_333_333L;
+        // v4.1.8 scroll app drawer: offset berubah = scroll
+        // aktif; statistik frameMs min/max + jankCount per
+        // jendela log, canvasMode + scroll ikut dicatat
+        private volatile long lastOffsetChangeMs418=0;
+        private volatile float offsetX418=0f;
+        // v4.1.9 scroll drawer vertikal: pantau Y + piksel
+        private volatile float offsetY419=0f;
+        private volatile int offsetXp419=0, offsetYp419=0;
+        private volatile boolean scrollActive418=false;
+        private double statFrameMsMin418=999.0;
+        private double statFrameMsMax418=0.0;
+        private int statJank418=0, statFrames418=0;
+        private long lastDueNs418=0;
+        private boolean diagEnabled416(){
+            try{ return getPackageName()!=null
+                &&getPackageName().endsWith(".test"); }
+            catch(Throwable t){ return false; }
+        }
+        private void diagLog416(String saverState,
+                long targetNs,String canvasMode,
+                float deltaAlpha,boolean force){
+            if(!diagEnabled416())return;
+            long now=System.currentTimeMillis();
+            long drawNs=System.nanoTime();
+            long frameDeltaMs=diagLastDrawNs417==0?-1
+                :(drawNs-diagLastDrawNs417)/1_000_000L;
+            diagLastDrawNs417=drawNs;
+            boolean transition=!saverState.equals(diagSaverState416)
+                ||!canvasMode.equals(diagCanvasMode416)
+                ||powerSave!=diagPowerSave417
+                ||surfaceGen453!=diagSurfaceGen417
+                ||votedFps453!=diagVoted417;
+            boolean changed=transition
+                ||targetNs!=diagTargetNs416;
+            if(!force&&!changed&&deltaAlpha<=0.02f
+                    &&frameDeltaMs<=50L)return;
+            if(!force&&!transition
+                    &&now-diagLastLogMs416<1000L)return;
+            diagSaverState416=saverState;
+            diagTargetNs416=targetNs;
+            diagCanvasMode416=canvasMode;
+            diagPowerSave417=powerSave;
+            diagSurfaceGen417=surfaceGen453;
+            diagVoted417=votedFps453;
+            diagLastLogMs416=now;
+            Log.i("LGA416","ts="+now
+                +" saverState="+saverState
+                +" powerSave="+powerSave
+                +" targetFps="+(targetNs>0
+                    ?Math.round(1e9/targetNs):0)
+                +" vote="+desiredVote416
+                +" voted="+votedFps453
+                +" canvasMode="+canvasMode
+                +" fallback="+fallbackReason417
+                +" surfaceGen="+surfaceGen453
+                +" frameDeltaMs="+frameDeltaMs
+                +" frameMsMin="+(statFrames418==0?-1
+                    :Math.round(statFrameMsMin418))
+                +" frameMsMax="+Math.round(statFrameMsMax418)
+                +" jankCount="+statJank418
+                +" frames="+statFrames418
+                +" scroll="+scrollActive418
+                +" paceMs="+(lastPaceNs417/1_000_000L)
+                +" offsetX="+offsetX418
+                +" deltaAlpha="+deltaAlpha);
+            statFrameMsMin418=999.0; statFrameMsMax418=0.0;
+            statJank418=0; statFrames418=0;
+        }
         private int demoteCount454=0; private long promoteCooldownUntilMs454=0;
         private int vsyncBigStreak453=0; // thread render saja
         private long lowEmaSinceNs453=0, highEmaSinceNs453=0;
@@ -153,6 +247,35 @@ public final class SailfishWallpaperService extends WallpaperService {
                 String a=i==null?null:i.getAction();
                 if(Intent.ACTION_SCREEN_OFF.equals(a)){
                     screenOn=false; stopLoop(); // layar mati: nol frame
+                }else if(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED
+                        .equals(a)){
+                    // v4.1.4 invalidasi seketika via broadcast,
+                    // polling IPC di loop diturunkan ke 30 dtk
+                    powerSaveCheckedNs=0; batteryCheckedNs=0;
+                    // v4.1.7 baca keadaan baru sekarang juga
+                    // di thread render: power-save aktif =
+                    // vote dibersihkan SEKALI (0), sesudah
+                    // itu tidak ada request refresh-rate
+                    // sama sekali, OS memegang 30 FPS penuh
+                    try{
+                        PowerManager pm=(PowerManager)
+                            getSystemService(POWER_SERVICE);
+                        powerSave=pm!=null&&pm.isPowerSaveMode();
+                    }catch(Throwable ignored){}
+                    final boolean psNow416=powerSave;
+                    postRender(()->voteFrameRate453(
+                        psNow416,psNow416));
+                    if(visible&&surfaceAlive&&screenOn)
+                        ensureLoopAlive453();
+                }else if(Intent.ACTION_POWER_CONNECTED.equals(a)
+                        ||Intent.ACTION_POWER_DISCONNECTED
+                            .equals(a)){
+                    // v4.3.0 charging berubah: polling baterai
+                    // 60 dtk diinvalidasi seketika supaya tier
+                    // saver tidak basi semenit
+                    batteryCheckedNs=0;
+                    if(visible&&surfaceAlive&&screenOn)
+                        ensureLoopAlive453();
                 }else if(Intent.ACTION_SCREEN_ON.equals(a)){
                     screenOn=true;
                     if(visible&&surfaceAlive)startLoop();
@@ -185,14 +308,19 @@ public final class SailfishWallpaperService extends WallpaperService {
                 // v4.0.51 mulai dari dasar aman 30 fps rata;
                 // naik 60 hanya sesudah draw terbukti muat
                 adaptiveTargetNs=33_333_333L; adaptiveSinceNs=0;
-                demoteCount454=0; promoteCooldownUntilMs454=0; // latch reset per surface/visibilitas
-                voteHardSinceMs454=0; voteClearSinceMs454=0;
-                // v4.0.55 surface baru belum menerima vote:
-                // reset supaya setFrameRate benar-benar
-                // diterapkan lagi (dulu want==voted lama
-                // membuat vote tidak pernah dikirim ke
-                // surface baru sesudah Terapkan/rotasi).
-                votedFps453=0f;
+                // v4.1.6 timer vote + desiredVote + cooldown
+                // TIDAK direset per loop/surface/unlock:
+                // reset lama membuat saver aktif divote 60
+                // lagi lalu melangkah 30 sesudah 5 dtk
+                // berulang tiap visibilitas berubah
+                // v4.1.7 vote terpasang TIDAK direset di
+                // startLoop: reset lama membuat setFrameRate
+                // dikirim ulang tiap visibilitas/unlock pada
+                // surface yang sama = negosiasi refresh-rate
+                // berulang dengan OriginOS (brightness
+                // melangkah). Reset hanya saat surface
+                // benar-benar berganti (onSurfaceCreated/
+                // Destroyed -> -1).
                 choreographer().removeFrameCallback(frameCb);
                 choreographer().postFrameCallback(frameCb);
             });
@@ -215,15 +343,18 @@ public final class SailfishWallpaperService extends WallpaperService {
                 choreographer().postFrameCallback(frameCb);
             });
         }
-        /** v4.0.53 vote frame-rate surface (API 30+): panel
-         *  LTPO vivo berburu refresh-rate mengikuti laju
-         *  presentasi 30<->60 = brightness melangkah (dim/
-         *  flicker) walau isi frame sama. Vote tetap 60 saat
-         *  normal (gambar 30 di dalamnya rata), 30 hanya saat
-         *  saver/thermal keras supaya penghemat benar bekerja.
-         *  Vote hanya berubah pada transisi saver, bukan tiap
-         *  transisi fps adaptif. */
-        private void voteFrameRate453(boolean hardSaver){
+        /** v4.1.7 vote frame-rate surface (API 30+):
+         *  power-save EKSPLISIT = TANPA vote sama sekali
+         *  (want 0). Vote lama dibersihkan sekali dengan
+         *  setFrameRate(0) hanya bila memang terpasang di
+         *  surface ini; surface baru (voted -1) tidak
+         *  dipanggil sama sekali. OS memegang 30 FPS penuh
+         *  tanpa negosiasi ulang tiap unlock/surface.
+         *  Saver keras turunan thermal/baterai tetap vote
+         *  30 hysteresis; normal vote 60 sesudah bebas
+         *  saver 15 dtk. */
+        private void voteFrameRate453(boolean hardSaver,
+                boolean explicitPowerSave){
             if(Build.VERSION.SDK_INT<30)return;
             // v4.0.54 hysteresis waktu: saver/thermal berayun
             // di ambang tidak mengganti vote berulang (LTPO
@@ -233,15 +364,24 @@ public final class SailfishWallpaperService extends WallpaperService {
                     voteHardSinceMs454=nowV; voteClearSinceMs454=0; }
             else { if(voteClearSinceMs454==0)
                     voteClearSinceMs454=nowV; voteHardSinceMs454=0; }
-            float want=LiveLogic.voteFps454(votedFps453,hardSaver,
-                voteHardSinceMs454==0?0:nowV-voteHardSinceMs454,
-                voteClearSinceMs454==0?0:nowV-voteClearSinceMs454);
+            // v4.2.3 hemat baterai: vote panel 30 sejalan
+            // presentasi 30 rata; power-save eksplisit
+            // tetap tanpa vote (OS memegang, v4.1.7)
+            float want=LiveLogic.voteFps423(explicitPowerSave);
+            desiredVote416=want;
             if(votedFps453==want)return;
+            if(want==0f&&votedFps453<0f){
+                // surface baru belum pernah divote: keadaan
+                // bawaan sudah tanpa vote, JANGAN panggil
+                // setFrameRate sama sekali
+                votedFps453=0f; return;
+            }
             try{
                 Surface s=getSurfaceHolder().getSurface();
                 if(s!=null&&s.isValid()){
-                    s.setFrameRate(want,
-                        Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
+                    s.setFrameRate(want,want==0f
+                        ?Surface.FRAME_RATE_COMPATIBILITY_DEFAULT
+                        :Surface.FRAME_RATE_COMPATIBILITY_FIXED_SOURCE);
                     votedFps453=want;
                 }
             }catch(Throwable ignored){}
@@ -292,8 +432,9 @@ public final class SailfishWallpaperService extends WallpaperService {
                     if(d>vsyncNs*1.5&&d<40_000_000L)
                         vsyncBigStreak453++;
                     else vsyncBigStreak453=0;
-                    vsyncNs=LiveLogic.vsyncEma453(vsyncNs,d,
-                        vsyncBigStreak453);
+                    vsyncNs=LiveLogic.snapVsync414(
+                        LiveLogic.vsyncEma453(vsyncNs,d,
+                        vsyncBigStreak453)); // v4.1.4 snap standar
                 }
                 lastFrameNs=frameTimeNs;
                 long nowMs=baseWallMs+(frameTimeNs-baseFrameNs)/1_000_000L;
@@ -318,7 +459,7 @@ public final class SailfishWallpaperService extends WallpaperService {
                 // reset deadline (tanpa judder/dim melangkah)
                 boolean ps453=isPowerSave(frameTimeNs);
                 int th453=thermalStatus451(frameTimeNs);
-                voteFrameRate453(ps453||saver>=0.45f||th453>=3);
+                voteFrameRate453(ps453||saver>=0.45f||th453>=3,ps453);
                 // v4.0.53 dwell = lama EMA rendah/tinggi
                 // BERKELANJUTAN (dulu lama di target: EMA baru
                 // turun langsung promosi 60 karena dwell lama)
@@ -341,9 +482,11 @@ public final class SailfishWallpaperService extends WallpaperService {
                     :(lowEmaSinceNs453==0?0
                         :(frameTimeNs-lowEmaSinceNs453)
                             /1_000_000L);
-                long targetNs=LiveLogic.frameTarget451(
-                    adaptiveTargetNs,saver,ps453,th453,drawEmaMs,
-                    dwell451);
+                // v4.2.3 hemat baterai vivo: tidak promosi
+                // 60 fps lagi, selalu 30 fps rata (paceFloor
+                // + kuantisasi vsync di bawah tetap menjaga
+                // interval rata, judder saver tidak balik)
+                long targetNs=LiveLogic.frameTarget423();
                 // v4.0.54 anti ping-pong promosi: sesudah
                 // demosi EMA, promosi ditahan cooldown/latch
                 if(!at60_453&&targetNs<adaptiveTargetNs
@@ -359,13 +502,24 @@ public final class SailfishWallpaperService extends WallpaperService {
                 }
                 // v4.0.53 target dikuantisasi kelipatan vsync:
                 // interval rata (90/144 Hz tidak judder pola)
+                // v4.1.7 lantai pacing 30 fps saat power-save
+                // atau latch software canvas: presentasi 60
+                // dari draw SW full-screen menumpuk antrean
+                scrollActive418=LiveLogic.scrollActive419(
+                    lastOffsetChangeMs418,wall);
+                if(renderer!=null)renderer.setScrollActive418(
+                    scrollActive418);
                 long paceNs=LiveLogic.quantizeFrameTarget453(
-                    targetNs,(long)vsyncNs);
+                    LiveLogic.paceFloor419(targetNs,ps453,
+                        !hwCanvasOk,scrollActive418,drawEmaMs,
+                        (long)vsyncNs),
+                    (long)vsyncNs);
+                lastPaceNs417=paceNs;
                 if(nextDrawNs==0)nextDrawNs=frameTimeNs;
                 boolean due=frameTimeNs>=nextDrawNs-(long)(vsyncNs/2);
                 if(due){
                     lastDrawNs=frameTimeNs;
-                    nextDrawNs=LiveLogic.advanceFrameDeadline(
+                    nextDrawNs=LiveLogic.advanceFrameDeadline417(
                         nextDrawNs,frameTimeNs,paceNs,(long)vsyncNs);
                     long drawStartNs=System.nanoTime();
                     boolean ok453=draw(nowMs);
@@ -375,6 +529,17 @@ public final class SailfishWallpaperService extends WallpaperService {
                     // supaya surface bermasalah tidak promosi 60
                     drawEmaMs=LiveLogic.drawEmaUpdate(drawEmaMs,
                         ok453?drawMs:25.0);
+                    // v4.1.8 statistik jank per jendela log
+                    statFrames418++;
+                    if(drawMs<statFrameMsMin418)
+                        statFrameMsMin418=drawMs;
+                    if(drawMs>statFrameMsMax418)
+                        statFrameMsMax418=drawMs;
+                    if(lastDueNs418>0&&LiveLogic.jank418(
+                            (frameTimeNs-lastDueNs418)
+                                /1_000_000L,paceNs))
+                        statJank418++;
+                    lastDueNs418=frameTimeNs;
                     if(adaptiveSinceNs==0)adaptiveSinceNs=frameTimeNs;
                     // v4.0.51 target frame ini menjadi target
                     // adaptif berikutnya; dwell dari perubahan
@@ -384,7 +549,10 @@ public final class SailfishWallpaperService extends WallpaperService {
                         adaptiveTargetNs=targetNs;
                         adaptiveSinceNs=frameTimeNs;
                     }
-                    if(nowMs-lastRefreshCheck>=60_000L){
+                    if(nowMs-lastRefreshCheck>=60_000L
+                            &&!scrollActive418){
+                        // v4.1.8 refresh cuaca ditunda selama
+                        // scroll drawer (retry frame berikut)
                         lastRefreshCheck=nowMs;
                         Weather.refreshAsync(SailfishWallpaperService.this,null);
                     }
@@ -397,14 +565,34 @@ public final class SailfishWallpaperService extends WallpaperService {
                     // satu rantai frame saja: callback basi dari
                     // transisi Terapkan/onSurfaceChanged tidak
                     // memposting loop kedua
-                    try{ choreographer().postFrameCallback(
-                        this.frameCb); }
+                    // v4.3.0 tidur sampai mendekati deadline
+                    // gambar berikutnya: thread render tidak
+                    // bangun di tiap vsync panel (60-120x/dtk)
+                    // hanya untuk cek deadline; presentasi
+                    // tetap 30 fps rata ter-align vsync.
+                    try{
+                        long delay430=LiveLogic
+                            .frameCallbackDelay430(
+                                System.nanoTime(),nextDrawNs,
+                                (long)vsyncNs);
+                        if(delay430>0)
+                            choreographer()
+                                .postFrameCallbackDelayed(
+                                    this.frameCb,delay430);
+                        else choreographer()
+                            .postFrameCallback(this.frameCb);
+                    }
                     catch(Throwable t){ loopRunning=false; }
                 }else loopRunning=false;
             }
         };
         @Override public void onCreate(SurfaceHolder h){
             super.onCreate(h); setTouchEventsEnabled(false); // v4.0.23 sentuh dibuang
+            // v4.0.68 paksa RGBA_8888: permukaan default
+            // RGB565 mengkuantisasi gradien langit jadi
+            // blok +1 level (pita), walau semua efek OFF
+            try{ getSurfaceHolder().setFormat(
+                PixelFormat.RGBA_8888); }catch(Throwable ignored){}
             try{
                 PowerManager pm=(PowerManager)getSystemService(POWER_SERVICE);
                 screenOn=pm==null||pm.isInteractive();
@@ -429,6 +617,10 @@ public final class SailfishWallpaperService extends WallpaperService {
                 IntentFilter f=new IntentFilter(LiveScheduler.ACTION_REDRAW);
                 f.addAction(Intent.ACTION_SCREEN_OFF);
                 f.addAction(Intent.ACTION_SCREEN_ON);
+                f.addAction(PowerManager
+                    .ACTION_POWER_SAVE_MODE_CHANGED); // v4.1.4
+                f.addAction(Intent.ACTION_POWER_CONNECTED);
+                f.addAction(Intent.ACTION_POWER_DISCONNECTED);
                 if(Build.VERSION.SDK_INT>=33)
                     registerReceiver(tickReceiver,f,
                         Context.RECEIVER_NOT_EXPORTED);
@@ -440,11 +632,14 @@ public final class SailfishWallpaperService extends WallpaperService {
             }catch(Throwable ignored){}
             if(visible&&surfaceAlive&&screenOn)startLoop();
         }
-        /** Faktor hemat perangkat, dicek maks 1x/10 dtk:
-         *  baterai lemah tidak charging / mode hemat. */
+        /** Faktor hemat perangkat, dicek maks 1x/60 dtk
+         *  (v4.3.0; power-save/charging menginvalidasi
+         *  seketika lewat broadcast): baterai lemah tidak
+         *  charging / mode hemat. */
         private float deviceSaver(long frameTimeNs){
             if(batteryCheckedNs!=0
-                    &&frameTimeNs-batteryCheckedNs<10_000_000_000L)
+                    &&frameTimeNs-batteryCheckedNs
+                        <LiveLogic.batteryPollNs430())
                 return batterySaver;
             batteryCheckedNs=frameTimeNs;
             try{
@@ -473,7 +668,13 @@ public final class SailfishWallpaperService extends WallpaperService {
                    // panel/launcher) tidak memukul IPC+refresh tiap
                    // kali; loop frame tetap hidup seketika.
                    long nowV=System.currentTimeMillis();
-                   if(nowV-lastVisibleRefreshMs>=10_000L){
+                   // v4.1.8 visibilitas parsial (drawer terbuka):
+                   // schedule+refresh ditunda bila scroll aktif,
+                   // lastVisibleRefreshMs tidak distempel supaya
+                   // toggle berikut mencoba lagi
+                   if(nowV-lastVisibleRefreshMs>=10_000L
+                           &&!LiveLogic.scrollActive419(
+                               lastOffsetChangeMs418,nowV)){
                        lastVisibleRefreshMs=nowV;
                        if(!isPreview()) // pratinjau: jangan sentuh scheduler
                            LiveScheduler.schedule(SailfishWallpaperService.this);
@@ -489,8 +690,11 @@ public final class SailfishWallpaperService extends WallpaperService {
         @Override public void onSurfaceCreated(SurfaceHolder h){
             super.onSurfaceCreated(h);
             surfaceAlive=true;
-            surfaceGen453++; votedFps453=0f;
-            hwCanvasOk=true; hwNullStreak=0; hwRetryAtMs=0;
+            surfaceGen453++; votedFps453=-1f;
+            // v4.1.6 latch fallback canvas + backoff
+            // BERTAHAN antar-surface/unlock: reset lama
+            // mencoba hardware lagi tiap surface baru =
+            // transisi HW<->SW berulang saat saver
             startLoop(); // watchdog: surface baru = loop hidup lagi
         }
         @Override public void onSurfaceChanged(SurfaceHolder h,int f,int w,int ht){
@@ -506,7 +710,21 @@ public final class SailfishWallpaperService extends WallpaperService {
             if(visible&&screenOn&&!loopRunning)startLoop();
         }
         @Override public void onOffsetsChanged(float x,float y,float xs,float ys,int xp,int yp){
-            // v2.7.3: parallax geser halaman dibuang total, wallpaper diam
+            // v2.7.3 parallax dibuang, wallpaper diam.
+            // v4.1.8 hanya catat waktu+posisi scroll (volatile,
+            // tanpa draw/postRender/beban): jendela scroll
+            // aktif dipakai pacing + isolasi beban drawer.
+            // v4.1.9 sumbu mana pun: scroll drawer vertikal
+            // mengubah Y/piksel tanpa X; dulu jendela scroll
+            // tidak aktif dan isolasi beban tidak bekerja
+            if(LiveLogic.offsetChanged419(offsetX418,
+                    offsetY419,offsetXp419,offsetYp419,
+                    x,y,xp,yp)){
+                offsetX418=x; offsetY419=y;
+                offsetXp419=xp; offsetYp419=yp;
+                lastOffsetChangeMs418=
+                    System.currentTimeMillis();
+            }
         }
         @Override public void onTouchEvent(MotionEvent e){
             // v4.0.23 efek sentuh/parallax DIBUANG total.
@@ -548,14 +766,14 @@ public final class SailfishWallpaperService extends WallpaperService {
         @Override public void onSurfaceDestroyed(SurfaceHolder h){
             // visible TIDAK dikosongkan: itu keadaan wallpaper, bukan
             // surface. Surface berikutnya menghidupkan loop lagi.
-            surfaceAlive=false; surfaceGen453++; votedFps453=0f;
+            surfaceAlive=false; surfaceGen453++; votedFps453=-1f;
             stopLoop(); super.onSurfaceDestroyed(h);
         }
         /** Cek mode hemat baterai adalah IPC ke system server; dulu
          *  dipanggil tiap frame. Sekarang maks 1x per 5 dtk. */
         private boolean isPowerSave(long frameTimeNs){
             if(powerSaveCheckedNs!=0
-                    &&frameTimeNs-powerSaveCheckedNs<5_000_000_000L)
+                    &&frameTimeNs-powerSaveCheckedNs<30_000_000_000L)
                 return powerSave;
             powerSaveCheckedNs=frameTimeNs;
             try{
@@ -565,13 +783,14 @@ public final class SailfishWallpaperService extends WallpaperService {
             }catch(Throwable t){ powerSave=false; }
             return powerSave;
         }
-        /** Status thermal perangkat (API 29+), maks 1x/5 dtk.
+        /** Status thermal perangkat (API 29+), maks 1x/10 dtk
+         *  (v4.3.0; dulu 5 dtk).
          *  Dipakai frameTarget451: SEVERE ke atas = turun
          *  30 fps rata sebelum throttle memicu flicker/dim. */
         private int thermalStatus451(long frameTimeNs){
             if(thermalCheckedNs451!=0
                     &&frameTimeNs-thermalCheckedNs451
-                        <5_000_000_000L)
+                        <LiveLogic.thermalPollNs430())
                 return thermalStatus451;
             thermalCheckedNs451=frameTimeNs;
             try{
@@ -603,19 +822,37 @@ public final class SailfishWallpaperService extends WallpaperService {
                 // Sekarang exception/null diperlakukan sama:
                 // tahan buffer lama maks 2 frame, lalu software
                 // sementara + retry hardware 30 dtk.
-                if(!hwCanvasOk&&hwRetryAtMs>0
-                        &&System.currentTimeMillis()>=hwRetryAtMs){
+                // v4.1.7 retry hardware DILARANG saat power-
+                // save: transisi SW->HW di tengah saver =
+                // langkah luminance. Mode canvas beku selama
+                // saver, retry ditunda sampai saver mati.
+                if(!hwCanvasOk&&LiveLogic.hwRetryAllowed417(
+                        powerSave,System.currentTimeMillis(),
+                        hwRetryAtMs)){
                     hwCanvasOk=true; hwNullStreak=0; hwRetryAtMs=0;
+                    fallbackReason417="hw-retry-after-saver";
                 }
+                boolean hwMode416=false;
                 if(hwCanvasOk){
+                    boolean hwThrew417=false;
                     try{ c=holder.lockHardwareCanvas(); }
-                    catch(Throwable t){ c=null; }
+                    catch(Throwable t){ c=null; hwThrew417=true; }
                     if(c==null){
-                        if(++hwNullStreak<3)return false;
+                        // v4.1.6 gagal pertama langsung latch
+                        // software + backoff: dulu 2 frame
+                        // ditahan tanpa post (freeze) lalu
+                        // pindah SW (luminance melangkah)
+                        hwNullStreak++;
                         hwCanvasOk=false;
+                        fallbackReason417=hwThrew417
+                            ?"hw-lock-exception":"hw-lock-null";
+                        hwFailCount414++;
                         hwRetryAtMs=System.currentTimeMillis()
-                            +30_000L;
-                    }else hwNullStreak=0;
+                            +LiveLogic.hwRetryDelay414(
+                                hwFailCount414); // v4.1.4 backoff
+                    }else{ hwNullStreak=0; hwFailCount414=0;
+                        hwMode416=true;
+                        fallbackReason417="none"; }
                 }
                 if(c==null)c=holder.lockCanvas();
                 if(c==null)return false;
@@ -627,10 +864,15 @@ public final class SailfishWallpaperService extends WallpaperService {
                 renderer.setDeviceContext(
                     LiveLogic.effectiveSaver453(batterySaver,
                         thermalStatus451,powerSave));
+                String canvasMode416=hwMode416?"HW":"SW";
                 renderer.draw(c,c.getWidth(),c.getHeight(),now,
                     Weather.code(SailfishWallpaperService.this),
                     Weather.temp(SailfishWallpaperService.this),
                     Weather.place(SailfishWallpaperService.this),0.5f,null,false,Weather.mode(SailfishWallpaperService.this));
+                diagLog416(powerSave?"power-save"
+                    :batterySaver>=0.45f?"hard-saver":"normal",
+                    lastPaceNs417,canvasMode416,
+                    renderer.lastSaverDelta416(),false);
                 drawFailStreak=0;
                 return true;
             }catch(Throwable ignored){
