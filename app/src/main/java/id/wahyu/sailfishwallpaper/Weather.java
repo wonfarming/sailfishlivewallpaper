@@ -22,6 +22,8 @@ public final class Weather {
     // hanya lookup map + sinkronisasi sia-sia). File yang sama,
     // listener perubahan tetap bekerja pada instance ini.
     private static volatile SharedPreferences cachedPrefs;
+    private static volatile Context appContext432;
+    private static Context appContext429(){ return appContext432; }
     // v4.0.22 anti-race generasi refresh: watchdog LiveEngine
     // bisa mengambil alih refresh macet >120 dtk, tetapi thread
     // lama dulu tetap menulis prefs dan menimpa data generasi
@@ -42,6 +44,7 @@ public final class Weather {
         return mine!=null&&mine.intValue()<refreshGenLatest.get();
     }
     private static SharedPreferences prefs(Context c){
+        if(c!=null)appContext432=c.getApplicationContext();
         SharedPreferences p=cachedPrefs;
         if(p==null){
             p=new GenGuardPrefs(c.getApplicationContext()
@@ -1307,19 +1310,52 @@ public final class Weather {
             key=hb.toString();
         }catch(Exception e){ return httpGet(u,userAgent); }
         SharedPreferences pr=prefs(ctx);
+        // v4.3.2 cache berversi ala service worker Kawan E9:
+        // skema berubah = badan/validator aux lama dibuang,
+        // preferensi pengguna lain tidak disentuh.
+        if(pr.getInt("httpCacheSchema432",0)
+                !=LiveLogic.CACHE_SCHEMA_432){
+            SharedPreferences.Editor clean=pr.edit();
+            for(String k:new java.util.ArrayList<>(
+                    pr.getAll().keySet()))
+                if(k.startsWith("httpBody_")
+                        ||k.startsWith("httpEtag_")
+                        ||k.startsWith("httpMod_")
+                        ||k.startsWith("httpAt_"))
+                    clean.remove(k);
+            clean.putInt("httpCacheSchema432",
+                LiveLogic.CACHE_SCHEMA_432).apply();
+        }
         String etag=pr.getString("httpEtag_"+key,"");
         String mod=pr.getString("httpMod_"+key,"");
-        String[] r=httpGetRaw429(u,userAgent,2_000_000,
-            etag.isEmpty()?null:etag,mod.isEmpty()?null:mod);
+        String cachedBody=pr.getString("httpBody_"+key,"");
+        long cachedAt=pr.getLong("httpAt_"+key,0);
+        String[] r;
+        try{
+            r=httpGetRaw429(u,userAgent,2_000_000,
+                etag.isEmpty()?null:etag,mod.isEmpty()?null:mod);
+        }catch(Exception fetchError){
+            // Offline/provider gagal: badan aux terakhir
+            // (maks 7 hari) tetap dipakai sebagai cadangan,
+            // bukan disajikan sebagai data cuaca utama.
+            if(cachedBody!=null&&!cachedBody.isEmpty()
+                    &&LiveLogic.auxCacheUsable432(cachedAt,
+                        System.currentTimeMillis()))
+                return cachedBody;
+            throw fetchError;
+        }
         if(r[0]==null){ // 304 tidak berubah
-            String body=pr.getString("httpBody_"+key,"");
-            if(body==null||body.isEmpty())
+            if(cachedBody==null||cachedBody.isEmpty())
                 throw new IOException("304 tanpa badan cache");
-            return body;
+            pr.edit().putLong("httpAt_"+key,
+                System.currentTimeMillis()).apply();
+            return cachedBody;
         }
         if(r[0].length()<=200_000){
             SharedPreferences.Editor e=pr.edit()
-                .putString("httpBody_"+key,r[0]);
+                .putString("httpBody_"+key,r[0])
+                .putLong("httpAt_"+key,
+                    System.currentTimeMillis());
             if(r[1]!=null)e.putString("httpEtag_"+key,r[1]);
             if(r[2]!=null)e.putString("httpMod_"+key,r[2]);
             e.apply();
@@ -1335,7 +1371,20 @@ public final class Weather {
         if(!"https".equalsIgnoreCase(url.getProtocol()))
             throw new IOException("hanya https");
         HttpURLConnection con=(HttpURLConnection)url.openConnection();
-        con.setConnectTimeout(6000); con.setReadTimeout(6000);
+        // v4.3.2 timeout adaptif; normal tetap 6 dtk.
+        // httpGetRaw429 tidak membawa Context, jadi status
+        // power-save dibaca dari konteks aplikasi tersimpan
+        // bila ada; gagal baca = perilaku lama 6 dtk.
+        int timeout432=LiveLogic.httpTimeoutMs432(false);
+        try{
+            Context appCtx=appContext429();
+            PowerManager pm=appCtx==null?null:(PowerManager)
+                appCtx.getSystemService(Context.POWER_SERVICE);
+            timeout432=LiveLogic.httpTimeoutMs432(
+                pm!=null&&pm.isPowerSaveMode());
+        }catch(Throwable ignored){}
+        con.setConnectTimeout(timeout432);
+        con.setReadTimeout(timeout432);
         con.setInstanceFollowRedirects(true);
         con.setRequestProperty("Accept-Encoding","gzip");
         if(userAgent!=null)con.setRequestProperty("User-Agent",userAgent);

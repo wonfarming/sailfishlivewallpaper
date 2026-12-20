@@ -59,10 +59,19 @@ public final class SceneRenderer {
     private String prefsFlight2Type415="",prefsFlight2Cat415="";
     private String prefsFlight3Type415="",prefsFlight3Cat415="";
     private boolean prefsFlight2Mil415=false,prefsFlight3Mil415=false;
+    private boolean reducedMotion432=false;
     private void refreshPrefsCache415(long nowMs){
         if(LiveLogic.prefsCacheFresh415(prefsCacheMs415,nowMs))
             return;
         prefsCacheMs415=nowMs;
+        // v4.3.2 reduced-motion sistem dibaca 1x/detik
+        // bersama cache prefs, bukan tiap frame.
+        try{
+            reducedMotion432=android.provider.Settings.Global
+                .getFloat(ctx.getContentResolver(),
+                    android.provider.Settings.Global
+                        .ANIMATOR_DURATION_SCALE,1f)==0f;
+        }catch(Throwable ignored){ reducedMotion432=false; }
         prefsLat415=Weather.lat(ctx);
         prefsLon415=Weather.lon(ctx);
         prefsDim415=Weather.dimPercent(ctx);
@@ -5673,8 +5682,9 @@ if(starA>0.02f){
             // sampai 360); kerapatan terasa dari panjang,
             // alpha kedalaman, dan rain shaft yang sama.
             int n=Math.min(LiveLogic.MAX_RAIN_LINES,
-                (int)((drizzle?210:storm?360:280)*ri*fade
-                    *(1f-0.45f*batterySaver404))+8);
+                LiveLogic.particleCount432(
+                    (drizzle?210:storm?360:280)*ri*fade,
+                    batterySaver404,reducedMotion432)+8);
             int dropCol=day?0xFFD3E6F2:0xFFAFCBDE;
             p.setStrokeCap(Paint.Cap.ROUND);
             p.setStyle(Paint.Style.STROKE);
@@ -5747,8 +5757,9 @@ if(starA>0.02f){
             &&smoothTempF<=0f&&!season.equals("spring");
         if(snow||coldNuance){
             float si=snow?inten:0.22f;
-            int n=(int)((snow?300:56)*si
-                *(1f-0.45f*batterySaver404))+6;
+            int n=LiveLogic.particleCount432(
+                (snow?300:56)*si,batterySaver404,
+                reducedMotion432)+6;
             // matte kelabu-putih; malam lebih redup, tidak berpendar
             int flakeCol=lerpColor(day?0xFFF2F5F7:0xFFC7D3DE,
                 saljuSceneColor421(2),0.28f);

@@ -508,10 +508,10 @@ public final class MainActivity extends Activity {
         sub.setTextColor(0xFFB9D9EA);
         sub.setPadding(0,dp(8),0,dp(12)); col.addView(sub);
         TextView verPill=text(AppFlavor.korea()
-            ?"v4.3.1  \u00b7  Korea"
+            ?"v4.3.2  \u00b7  Korea"
             :AppFlavor.mercusuar()
-            ?"v4.3.1  \u00b7  Mercusuar"
-            :"v4.3.1  \u00b7  Korea \u00b7 Mercusuar",12,true);
+            ?"v4.3.2  \u00b7  Mercusuar"
+            :"v4.3.2  \u00b7  Korea \u00b7 Mercusuar",12,true);
         verPill.setTextColor(0xFFFFC978); verPill.setGravity(Gravity.CENTER);
         verPill.setPadding(dp(12),dp(6),dp(12),dp(6));
         verPill.setBackground(glassBg(new int[]{0x334A2E0A,0x220A2438},16));
@@ -612,6 +612,15 @@ public final class MainActivity extends Activity {
             fxBtnRow.addView(fxAllOff,new LinearLayout.LayoutParams(
                 0,-2,1f));
             fxCard.addView(fxBtnRow);
+            // v4.3.2 pencarian saklar diagnostik (token
+            // label/grup/key); hanya menyembunyikan baris
+            // yang tidak cocok, nilai saklar tidak berubah.
+            EditText fxSearch432=new EditText(this);
+            fxSearch432.setHint("Cari saklar diagnostik\u2026");
+            fxSearch432.setSingleLine(true);
+            fxSearch432.setTextColor(0xFFE6F2FA);
+            fxSearch432.setHintTextColor(0xFF9FC6DE);
+            fxCard.addView(fxSearch432);
             // v4.0.78 background warna RGB + putih: latar
             // kosong diagnostik per warna (pita kelihatan
             // di atas merah/hijau/biru/putih/hitam).
@@ -707,6 +716,37 @@ public final class MainActivity extends Activity {
                 fxSwitches.put(fxIndex413,sw);
                 fxCard.addView(sw);
             }
+            fxSearch432.addTextChangedListener(
+                new android.text.TextWatcher(){
+                    public void beforeTextChanged(
+                        CharSequence s,int a,int b,int c){}
+                    public void onTextChanged(
+                        CharSequence s,int a,int b,int c){}
+                    public void afterTextChanged(
+                        android.text.Editable s){
+                        String q=s==null?"":s.toString();
+                        java.util.Set<String> visibleGroups=
+                            new java.util.HashSet<>();
+                        for(java.util.Map.Entry<Integer,Switch> e
+                                :fxSwitches.entrySet()){
+                            int i=e.getKey();
+                            boolean show=LiveLogic
+                                .fxSearchMatch432(
+                                    LiveLogic.fx470Label(i),
+                                    LiveLogic.fx470Group(i),
+                                    LiveLogic.fx470Key(i),q);
+                            e.getValue().setVisibility(show
+                                ?View.VISIBLE:View.GONE);
+                            if(show)visibleGroups.add(
+                                LiveLogic.fx470Group(i));
+                        }
+                        for(java.util.Map.Entry<String,Switch> e
+                                :fxGroupSw472.entrySet())
+                            e.getValue().setVisibility(
+                                visibleGroups.contains(e.getKey())
+                                    ?View.VISIBLE:View.GONE);
+                    }
+                });
             fxAllOn.setOnClickListener(v->{
                 android.content.SharedPreferences.Editor ed=fxSp.edit();
                 for(int i=0;i<LiveLogic.FX470.length;i++)
@@ -1338,6 +1378,34 @@ public final class MainActivity extends Activity {
             -1,dp(60),Gravity.BOTTOM);
         navLp.setMargins(dp(16),0,dp(16),dp(14));
         root.addView(nav,navLp);
+        // v4.3.2 safe-area: inset status/nav/cutout hanya
+        // menambah padding desain lama, scene tidak berubah.
+        root.setOnApplyWindowInsetsListener((v,insets)->{
+            int top=0,bottom=0,left=0,right=0;
+            if(android.os.Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets bars=insets.getInsets(
+                    android.view.WindowInsets.Type
+                        .systemBars()
+                    |android.view.WindowInsets.Type
+                        .displayCutout());
+                top=bars.top; bottom=bars.bottom;
+                left=bars.left; right=bars.right;
+            }else{
+                top=insets.getSystemWindowInsetTop();
+                bottom=insets.getSystemWindowInsetBottom();
+                left=insets.getSystemWindowInsetLeft();
+                right=insets.getSystemWindowInsetRight();
+            }
+            col.setPadding(
+                LiveLogic.safePadding432(dp(20),left),
+                LiveLogic.safePadding432(dp(30),top),
+                LiveLogic.safePadding432(dp(20),right),
+                LiveLogic.safePadding432(dp(100),bottom));
+            navLp.bottomMargin=LiveLogic.safePadding432(
+                dp(14),bottom);
+            nav.setLayoutParams(navLp);
+            return insets;
+        });
         refreshSimChips();
         setContentView(root);
         sv.setOnTouchListener((v,ev)->{

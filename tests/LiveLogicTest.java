@@ -3619,6 +3619,44 @@ public final class LiveLogicTest {
             &&!LiveLogic.widgetUpdateAfterRefresh430(false)
             &&LiveLogic.frameTarget423()==33_333_333L,
             "v4.3.0 baterai awet callback tidur polling widget");
+        // v4.3.2 teknologi Kawan E9 belakang layar
+        long n432=1_800_000_000_000L;
+        String[] nextHol432=LiveLogic.nextKoreaHoliday432(
+            2026,12,20,400);
+        isTrue(LiveLogic.CACHE_SCHEMA_432==2
+            &&LiveLogic.auxCacheUsable432(n432-1000,n432)
+            &&LiveLogic.auxCacheUsable432(
+                n432-7L*24*60*60*1000L,n432)
+            &&!LiveLogic.auxCacheUsable432(
+                n432-7L*24*60*60*1000L-1,n432)
+            &&!LiveLogic.auxCacheUsable432(0,n432)
+            &&LiveLogic.httpTimeoutMs432(false)==6000
+            &&LiveLogic.httpTimeoutMs432(true)==4000,
+            "v4.3.2 cache berversi timeout fallback");
+        isTrue(LiveLogic.particleCount432(100,0f,false)==100
+            &&LiveLogic.particleCount432(100,1f,false)==55
+            &&LiveLogic.particleCount432(100,0f,true)==45
+            &&LiveLogic.particleCount432(100,1f,true)==24
+            &&LiveLogic.safePadding432(20,0)==20
+            &&LiveLogic.safePadding432(20,24)==44
+            &&LiveLogic.safePadding432(20,-5)==20,
+            "v4.3.2 governor partikel reduced safe-area");
+        isTrue(LiveLogic.fxSearchMatch432(
+                "Awan genus","Langit & awan","genusPlate","")
+            &&LiveLogic.fxSearchMatch432(
+                "Awan genus","Langit & awan","genusPlate",
+                "awan genus")
+            &&LiveLogic.fxSearchMatch432(
+                "Hari besar","Objek","holiday","OBJEK hari")
+            &&!LiveLogic.fxSearchMatch432(
+                "Awan genus","Langit","genusPlate","hujan"),
+            "v4.3.2 pencarian saklar token");
+        isTrue(nextHol432!=null
+            &&"Dongji".equals(nextHol432[0])
+            &&"2".equals(nextHol432[1])
+            &&LiveLogic.nextKoreaHoliday432(2026,1,1,0)!=null
+            &&LiveLogic.nextKoreaHoliday432(2026,13,1,10)==null,
+            "v4.3.2 kalender libur Korea berikutnya");
         System.out.println("Uji LiveLogic/LiveState: "+checks+" pemeriksaan, "
             +failures+" gagal");
         if(failures>0)System.exit(1);

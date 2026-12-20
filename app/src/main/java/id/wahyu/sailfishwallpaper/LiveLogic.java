@@ -6909,4 +6909,91 @@ public final class LiveLogic {
         if(s==null||t==null)return null;
         return "Mendung "+s.substring(6)+" · "+t;
     }
+    // ===== v4.3.2 teknologi mesin Kawan E9 (belakang layar) =====
+    /** Versi skema cache HTTP aux. Naik hanya bila format
+     *  badan/validator berubah; migrasi membuang cache aux
+     *  lama saja, bukan preferensi pengguna. */
+    public static final int CACHE_SCHEMA_432=2;
+    /** Cache aux boleh jadi cadangan offline maks 7 hari.
+     *  Timestamp masa depan jauh / kosong = tidak sah. */
+    public static boolean auxCacheUsable432(long atMs,long nowMs){
+        return atMs>0&&atMs-nowMs<=5*60*1000L
+            &&nowMs-atMs<=7L*24*60*60*1000L;
+    }
+    /** Timeout HTTP adaptif: normal tetap 6 dtk seperti
+     *  v4.3.1; power-save 4 dtk supaya radio tidak lama
+     *  bangun menunggu provider lambat, fallback berikutnya
+     *  tetap jalan oleh circuit breaker/provider health. */
+    public static int httpTimeoutMs432(boolean powerSave){
+        return powerSave?4000:6000;
+    }
+    /** Governor partikel presipitasi. Faktor saver persis
+     *  rumus lama (1-0,45*saver) sehingga tampilan normal
+     *  tidak berubah; reduced-motion sistem menurunkan
+     *  jumlah partikel lagi tanpa menghentikan cuaca. */
+    public static int particleCount432(double baseCount,
+            float saver,boolean reducedMotion){
+        double base=Double.isFinite(baseCount)
+            ?Math.max(0.0,baseCount):0.0;
+        float sv=Float.isFinite(saver)
+            ?Math.max(0f,Math.min(1f,saver)):0f;
+        double factor=(1.0-0.45*sv)
+            *(reducedMotion?0.45:1.0);
+        return (int)(base*factor);
+    }
+    /** Padding aman: padding desain lama tidak pernah
+     *  menyusut; inset sistem/cutout hanya menambah. */
+    public static int safePadding432(int basePx,int insetPx){
+        return Math.max(0,basePx)+Math.max(0,insetPx);
+    }
+    private static String fxSearchNorm432(String s){
+        if(s==null)return "";
+        StringBuilder b=new StringBuilder();
+        boolean space=false;
+        for(int i=0;i<s.length();i++){
+            char ch=Character.toLowerCase(s.charAt(i));
+            if(Character.isLetterOrDigit(ch)){
+                if(space&&b.length()>0)b.append(' ');
+                b.append(ch); space=false;
+            }else space=true;
+        }
+        return b.toString();
+    }
+    /** Pencarian saklar diagnostik ala token Kawan E9:
+     *  semua token query harus muncul di label/grup/key.
+     *  Query kosong = semua tampil. */
+    public static boolean fxSearchMatch432(String label,
+            String group,String key,String query){
+        String q=fxSearchNorm432(query);
+        if(q.isEmpty())return true;
+        String hay=fxSearchNorm432(
+            (label==null?"":label)+" "
+            +(group==null?"":group)+" "
+            +(key==null?"":key));
+        for(String token:q.split(" "))
+            if(!token.isEmpty()&&!hay.contains(token))
+                return false;
+        return true;
+    }
+    /** Libur Korea berikutnya dari kalender astronomis yang
+     *  sudah ada (tanpa tabel kedaluwarsa 2026-2028 saja).
+     *  Return {nama, jarakHari} atau null bila di luar
+     *  jendela pencarian. Hari ini ikut dihitung jarak 0. */
+    public static String[] nextKoreaHoliday432(int y,int mo,
+            int d,int maxDays){
+        if(y<1900||y>2200||mo<1||mo>12||d<1||d>31
+                ||maxDays<0)return null;
+        long today=daysFromCivil(y,mo,d);
+        int limit=Math.min(maxDays,400);
+        for(int off=0;off<=limit;off++){
+            int[] dt=civilFromDays(today+off);
+            String name=pickKoreaHoliday(
+                koreaHolidayCandidates(dt[0],dt[1],dt[2]));
+            if(name!=null)
+                return new String[]{name,
+                    Integer.toString(off)};
+        }
+        return null;
+    }
+
 }
