@@ -99,9 +99,9 @@ tidak dikembalikan. Uji otomatis 511 pemeriksaan, 0 gagal.
 
 - Branch **`backup-v4.0.11`** adalah source teks terbaru (33 file teks:
   15 Java, manifest, resource XML, tests, script build, dokumen) plus
-  [`HANDOVER.md`](https://github.com/kawan-e9/sailfishlivewallpaper/blob/backup-v4.0.11/HANDOVER.md)
+  [`HANDOVER.md`](https://github.com/wonfarming/sailfishlivewallpaper/blob/backup-v4.0.11/HANDOVER.md)
   untuk melanjutkan pengembangan di akun Muse lain tanpa render ulang:
-  <https://github.com/kawan-e9/sailfishlivewallpaper/tree/backup-v4.0.11>
+  <https://github.com/wonfarming/sailfishlivewallpaper/tree/backup-v4.0.11>
 - Branch `main` masih memuat source lama **v2.5** + landing GitHub Pages.
   README di `main` sudah diperbarui ke keadaan v4.0.11, tetapi source di
   `main` **bukan** versi terbaru — jangan build dari `main` untuk v4.0.11.
@@ -112,7 +112,7 @@ tidak dikembalikan. Uji otomatis 511 pemeriksaan, 0 gagal.
 - Untuk build ulang persis: ambil branch `backup-v4.0.11`, pulihkan aset
   biner dari APK/ZIP v4.0.11 (ekstrak `assets/` ke `app/src/main/assets/`),
   lalu cocokkan SHA256 terhadap
-  [`ASSETS-MANIFEST.txt`](https://github.com/kawan-e9/sailfishlivewallpaper/blob/backup-v4.0.11/ASSETS-MANIFEST.txt).
+  [`ASSETS-MANIFEST.txt`](https://github.com/wonfarming/sailfishlivewallpaper/blob/backup-v4.0.11/ASSETS-MANIFEST.txt).
   Tanpa keystore yang sama, APK hasil build tidak bisa menimpa instalasi
   yang sudah ada (harus uninstall dulu; Play Protect mungkin memperingatkan
   developer belum dikenal karena kunci debug lokal).
@@ -358,7 +358,7 @@ Nager.Date, JMA Shizuoka, METAR aviationweather.gov, sunrise-sunset.org,
 wheretheiss.at, NOAA SWPC. Adapter ber-key bersifat opsional dan hanya
 aktif bila pengguna mengisi key sendiri di panel atau URL proxy HTTPS;
 tidak ada API key rahasia di source/APK/GitHub. Detail di
-[`DATA_SOURCES.md`](https://github.com/kawan-e9/sailfishlivewallpaper/blob/backup-v4.0.11/DATA_SOURCES.md).
+[`DATA_SOURCES.md`](https://github.com/wonfarming/sailfishlivewallpaper/blob/backup-v4.0.11/DATA_SOURCES.md).
 
 ## Cara pakai
 
@@ -380,7 +380,7 @@ tidak ada API key rahasia di source/APK/GitHub. Detail di
 
 ```bash
 # Ambil branch source terbaru
-git clone -b backup-v4.0.11 https://github.com/kawan-e9/sailfishlivewallpaper.git
+git clone -b backup-v4.0.11 https://github.com/wonfarming/sailfishlivewallpaper.git
 cd sailfishlivewallpaper
 
 # Pulihkan 44 aset biner dari APK/ZIP v4.0.11 ke app/src/main/assets/,
