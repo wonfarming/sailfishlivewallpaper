@@ -1810,7 +1810,7 @@ cadangan pengaturan. Label panel murni di LiveLogic
 (ageLabel/freshnessLabel/compassLabel/minuteLabel) teruji:
 77 pemeriksaan, 0 gagal. Koordinat cadangan dibulatkan
 36,97/127,54. Source teks dicadangkan ke GitHub
-kawan-e9/sailfishlivewallpaper branch backup-v3.5.5 tanpa
+wonfarming/sailfishlivewallpaper branch backup-v3.5.5 tanpa
 keystore/password; aset biner tidak ikut snapshot teks, daftar
 + SHA256-nya di ASSETS-MANIFEST.txt. Visual wallpaper identik
 v3.5.4. versionCode 88, versionName 3.5.5.
